@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from .config import load_places
 from .errors import describe
 from .geocode import GeocodeError
 from .report import Renderer, ReportError
@@ -84,6 +85,9 @@ class SuggestBody(Body):
     text: Address
 
 
+MAX_ENTRANCES = load_places().measuring.max_entrances
+
+
 class Pin(Body):
     # A box around the city. The exact city limits are checked later.
     lat: float = Field(ge=40.47, le=40.93, allow_inf_nan=False)
@@ -95,6 +99,8 @@ class CalculateBody(Body):
     address: Address | None = None
     place_id: str | None = Field(None, pattern=r"^nycpad:[a-z]{1,20}:[0-9]{1,12}$")
     pin: Pin | None = None
+    # The building's other entrances. The first is the pin, or the address.
+    more_entrances: list[Pin] = Field([], max_length=MAX_ENTRANCES - 1)
     entrance_confirmed: bool = False
 
     @model_validator(mode="after")
@@ -251,6 +257,7 @@ def create_app(
                     }
                     for id_, v in calc.rules.versions.items()
                 ],
+                "max_entrances": MAX_ENTRANCES,
                 "map": MAP_PATH if calc.place_store.map_file() else None,
             }
         )
@@ -285,7 +292,12 @@ def create_app(
         def lines() -> Iterator[str]:
             try:
                 for item in app.state.calculator.run(
-                    body.version, body.address, body.place_id, pin, body.entrance_confirmed
+                    body.version,
+                    body.address,
+                    body.place_id,
+                    pin,
+                    body.entrance_confirmed,
+                    [(p.lat, p.lon) for p in body.more_entrances],
                 ):
                     yield json.dumps(item) + "\n"
             except CalculationError as error:

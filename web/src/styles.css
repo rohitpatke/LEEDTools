@@ -547,6 +547,12 @@ summary:hover {
 .key-pin circle {
   fill: #fff;
 }
+.site-pin text {
+  fill: #fff;
+  font:
+    700 17px system-ui,
+    sans-serif;
+}
 .map .site-pin:focus-visible {
   outline: 3px solid #0b5c8a;
   box-shadow: 0 0 0 6px #fff;
@@ -613,6 +619,17 @@ summary:hover {
   gap: 0.5rem;
   align-items: center;
   min-height: 1.5rem;
+}
+.entrances {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  border: 0;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+.files li {
+  overflow-wrap: anywhere;
 }
 .move-pin {
   border-top: 1px solid var(--line);

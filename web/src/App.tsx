@@ -32,6 +32,7 @@ export function App() {
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [version, setVersion] = useState<VersionId | null>(null);
   const [pin, setPin] = useState<Point | null>(null);
+  const [more, setMore] = useState<Point[]>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [step, setStep] = useState<Step | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -54,6 +55,7 @@ export function App() {
           version,
           ...(placeId ? { place_id: placeId } : { address: typed }),
           ...(pin ? { pin } : {}),
+          ...(more.length ? { more_entrances: more } : {}),
           ...(confirmed ? { entrance_confirmed: true as const } : {}),
         }
       : null;
@@ -85,9 +87,10 @@ export function App() {
     }
   }
 
-  /** A confirmation is only good for the spot it was given for. */
-  function movePin(next: Point | null) {
-    setPin(next);
+  /** A confirmation is only good for the entrances it was given for. */
+  function moveEntrances(first: Point | null, others: Point[]) {
+    setPin(first);
+    setMore(others);
     setConfirmed(false);
   }
 
@@ -99,7 +102,7 @@ export function App() {
   function usePlace(place: { place_id: string; label: string }) {
     setText(place.label);
     setPlaceId(place.place_id);
-    movePin(null);
+    moveEntrances(null, []);
     setProblem(null);
   }
 
@@ -133,7 +136,7 @@ export function App() {
             onType={(next) => {
               setText(next);
               setPlaceId(null);
-              movePin(null);
+              moveEntrances(null, []);
             }}
             onChoose={usePlace}
           />
@@ -219,7 +222,9 @@ export function App() {
             stale={stale}
             running={running}
             pin={pin}
-            onPin={movePin}
+            more={more}
+            maxEntrances={config?.max_entrances ?? 1}
+            onEntrances={moveEntrances}
             confirmed={confirmed}
             onConfirm={setConfirmed}
             onRecalculate={request ? () => run(request) : null}

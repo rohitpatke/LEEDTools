@@ -66,7 +66,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
 </style>
 </head>
 <body>
-<div class="head"><b>Estimate only{% if r.completeness.status == "incomplete" %}, incomplete{% endif %}</b>{{ r.address }} &nbsp;|&nbsp; {{ r.version_label }}{% if not r.site.entrance_confirmed %} &nbsp;|&nbsp; Entrance not confirmed{% endif %}</div>
+<div class="head"><b>Estimate only{% if r.completeness.status == "incomplete" %}, incomplete{% endif %}</b>{{ r.address }} &nbsp;|&nbsp; {{ r.version_label }}{% if not r.site.entrance_confirmed %} &nbsp;|&nbsp; {{ "Entrances" if r.site.entrances|length > 1 else "Entrance" }} not confirmed{% endif %}</div>
 <div class="foot">
   <p><span class="pages"></span>Estimate only. Not affiliated with USGBC. Generated {{ generated }}.</p>
   <p>{{ feeds }}</p>
@@ -75,10 +75,13 @@ ul, ol { margin: 0; padding-left: 14pt; }
 <h1>Transit points estimate</h1>
 <p>{{ r.address }}. {{ r.version_label }} BD+C: New Construction, {{ r.credit }}.
 {% if r.site.pin_moved %}Site pin moved {{ "{:,}".format(r.site.pin_moved_ft) }} feet from the city's address point.{% endif %}
-{{ "Walks start at an entrance confirmed by the person who made this report." if r.site.entrance_confirmed else "Nobody has confirmed that the site pin is a functional entrance." }}</p>
+{% set several = r.site.entrances|length > 1 %}
+{% if several %}Each walk starts at the closest of {{ r.site.entrances|length }} entrances. {% endif %}
+{% if r.site.entrance_confirmed %}The person who made this report confirmed that {{ "these are functional entrances" if several else "walks start at a functional entrance" }}.
+{% else %}Nobody has confirmed that {{ "these are functional entrances" if several else "the site pin is a functional entrance" }}.{% endif %}</p>
 <div class="map">{{ map }}</div>
 <ul class="legend">
-  <li><svg width="9pt" height="11pt" viewBox="0 0 20 24">{{ Markup(marks.pin(10, 24)) }}</svg> Site, where walks start</li>
+  <li><svg width="9pt" height="11pt" viewBox="0 0 20 24">{{ Markup(marks.pin(10, 24)) }}</svg> {{ "Entrances" if r.site.entrances|length > 1 else "Site" }}, where walks start</li>
   <li><svg width="13pt" height="11pt" viewBox="0 0 20 18"><circle cx="9" cy="9" r="8" fill="#0b5c8a"/></svg>Counted stop, numbered as in the route table</li>
   <li><svg width="10pt" height="10pt" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" fill="#fff" stroke="#5c5f63"/></svg> Stop not counted</li>
   <li><svg width="22pt" height="8pt" viewBox="0 0 22 8"><path d="M1 4h20" stroke="#1c1f22" stroke-width="1.8"/></svg> Walking path</li>
@@ -111,6 +114,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
   {% endif %}</td>
 </tr></table>
 {% if score.extra_point %}<p>{{ score.extra_point }}</p>{% endif %}
+{% for c in r.classifications %}<div class="{{ "box alert" if c.changes_points else "box" }}"><p><b>{{ "Score depends on a judgment." if c.changes_points else "Judgment, same score." }}</b> {{ c.text }}</p></div>{% endfor %}
 {% if score.table != "main" %}<p>Scored on the table for sites served only by commuter rail or ferry.</p>{% endif %}
 <table class="tiers">
   <caption>Minimum trips for each tier. Both must be met.</caption>
@@ -128,6 +132,12 @@ ul, ol { margin: 0; padding-left: 14pt; }
   <tbody><tr>{% for n in r.trips_by_day.values() %}<td>{{ "{:,}".format(n) }}</td>{% endfor %}</tr></tbody>
 </table>
 <p class="muted" style="margin-top: 8pt">For comparison, counting only trips that riders can board gives {{ plural(r.boarding_only.points, "point") }}, with {{ "{:,}".format(r.boarding_only.weekday_trips) }} weekday and {{ "{:,}".format(r.boarding_only.weekend_trips) }} weekend trips.</p>
+<h3>Other stops and directions</h3>
+<p>LEED counts each route once, and the project team picks the stop and direction. {{ r.choices.summary }}</p>
+{% for title, o in [("Highest", r.choices.best), ("Lowest", r.choices.lowest)] if o.changes %}
+<p><b>{{ title }} score found: {{ plural(o.points, "point") }}</b>, with {{ "{:,}".format(o.weekday_trips) }} weekday and {{ "{:,}".format(o.weekend_trips) }} weekend trips{% if o.bonus_points %}, including the extra point for route diversity{% endif %}. The other routes stay as counted, and these change:</p>
+<ul>{% for c in o.changes %}<li>{{ c.route }} from {{ c.stop }} toward {{ c.direction }}{% if c.walk_mi is not none %}, {{ c.walk_mi|miles }} walk{% endif %}</li>{% endfor %}</ul>
+{% endfor %}
 </section>
 
 <section class="new-page">
@@ -138,7 +148,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
   <thead><tr><th scope="col">Map</th><th scope="col">Route</th><th scope="col">Agency</th><th scope="col">Stop</th><th scope="col">Direction</th><th scope="col" class="number">Walk</th><th scope="col" class="number">{{ score.weekday }}</th><th scope="col" class="number">{{ score.weekend_label }}</th></tr></thead>
   <tbody>
   {% for x in r.routes %}
-  <tr><td><span class="key">{{ keys[(x.lat, x.lon)] }}</span></td><th scope="row">{{ icon(x.mode) }}&nbsp;{{ x.route }}</th><td>{{ x.agency }}</td><td>{{ x.stop }}{% if x.walk_ends_at != "stop" %}, {{ x.walk_ends_at }}{% endif %}</td><td>{{ x.direction }}</td><td class="number">{{ x.walk_mi|miles }}</td><td class="number">{{ "{:,}".format(x.weekday_trips) }}</td><td class="number">{{ "{:,}".format(x.weekend_trips) }}</td></tr>
+  <tr><td><span class="key">{{ keys[(x.lat, x.lon)] }}</span></td><th scope="row">{{ icon(x.mode) }}&nbsp;{{ x.route }}</th><td>{{ x.agency }}</td><td>{{ x.stop }}{% if x.walk_ends_at != "stop" %}, {{ x.walk_ends_at }}{% endif %}{% if r.site.entrances|length > 1 %}, from entrance {{ x.entrance }}{% endif %}</td><td>{{ x.direction }}</td><td class="number">{{ x.walk_mi|miles }}</td><td class="number">{{ "{:,}".format(x.weekday_trips) }}</td><td class="number">{{ "{:,}".format(x.weekend_trips) }}</td></tr>
   {% endfor %}
   <tr class="total"><th scope="row" colspan="6">Total trips</th><td class="number">{{ "{:,}".format(score.weekday_trips) }}</td><td class="number">{{ "{:,}".format(score.weekend_trips) }}</td></tr>
   </tbody>
@@ -186,12 +196,12 @@ ul, ol { margin: 0; padding-left: 14pt; }
 <section class="new-page">
 <h2>Method</h2>
 <ol>
-  <li>The address is located with NYC GeoSearch. If the pin was moved, the walk starts at the pin.</li>
+  <li>The address is located with NYC GeoSearch. If the pin was moved, the walk starts at the pin. If the building has several entrances, each stop is measured from the closest one.</li>
   <li>Walks to nearby stops are measured along OpenStreetMap streets and paths, not in a straight line. For subway stations the walk ends at an entrance.</li>
   <li>A stop is in range within the walking limit for its type:
   {% for miles in r.distance_limits_mi.values()|unique|sort %}{{ miles }} miles for {% for m, v in r.distance_limits_mi.items() if v == miles %}{{ modes[m].label if m == "rapid_rail" else modes[m].label|lower }}{{ ", " if not loop.last }}{% endfor %}{{ "; " if not loop.last }}{% endfor %}.</li>
   <li>Each published schedule is reduced to one ordinary week with no holiday. A departure after midnight belongs to the day it happens on.</li>
-  <li>Each route is counted once, at one stop and in one direction. A trip counts where riders can get on or off.</li>
+  <li>Each route is counted once, at one stop and in one direction. The score summary says whether other choices would change the score. A trip counts where riders can get on or off.</li>
   <li>Trips are added up for each day, then compared with the minimum for each tier. The weekday and weekend minimums must both be met.</li>
 </ol>
 <h2 style="margin-top: 16pt">Before using this in a LEED submission</h2>
@@ -217,6 +227,9 @@ ul, ol { margin: 0; padding-left: 14pt; }
   {% endfor %}
   </tbody>
 </table>
+<h3>Files used</h3>
+<p>The SHA-256 code identifies the exact file, so the same data can be found again.</p>
+<ul class="url">{% for d in r.data if d.sha256 %}<li>{{ d.name }}: {{ d.url }}<br>SHA-256 {{ d.sha256 }}</li>{% endfor %}</ul>
 <p class="muted" style="margin-top: 8pt">Map and walking data © OpenStreetMap contributors, available under the Open Database License, prepared by BBBike. Schedules from the MTA, NYC Ferry, NYC DOT, PATH, NICE, NY Waterway and Roosevelt Island Operating Corporation (through Trillium). Subway entrances from data.ny.gov.</p>
 </section>
 

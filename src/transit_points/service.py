@@ -18,18 +18,20 @@ import duckdb
 import shapely
 
 from . import evidence
+from .choices import score_range
 from .config import (
     Feeds,
     Places,
     Rules,
     Settings,
     Version,
+    load_classifications,
     load_feeds,
     load_places,
     load_rules,
     load_settings,
 )
-from .counter import DAYS, CountedRoute, NearbyStop, Result, count
+from .counter import DAYS, CountedRoute, NearbyStop, Result, count, read_schedules
 from .errors import describe
 from .geo import MILE_M, haversine_m, to_xy
 from .geocode import GeocodeError, Geocoder, Place
@@ -64,6 +66,7 @@ class Reached:
     stop: NearbyStop
     target: Target
     walk: Walk | None
+    entrance: int  # which entrance the walk starts from, counting from 0
 
 
 class Data:
@@ -109,6 +112,8 @@ def weekend_note(result: Result) -> str:
     counts = f"Saturday {saturday:,}, Sunday {sunday:,}"
     if result.weekend_has_empty_day:
         return f"{counts}. Counts as zero because one day has no trips"
+    if bool(saturday) != bool(sunday):
+        return f"{counts}, averaged. Confirm with your LEED reviewer, because one day has no trips"
     return f"{counts}, averaged as v4 requires"
 
 
@@ -158,6 +163,7 @@ class Calculator:
         self.places: Places = load_places()
         self.rules: Rules = load_rules()
         self.settings: Settings = load_settings()
+        self.classifications = load_classifications()
         self.feed_store = Store(data_dir / "feeds", self.feeds)
         self.place_store = PlaceStore(data_dir / "places", self.places, self.feeds.limits)
         self.geocoder = geocoder or Geocoder(self.places)
@@ -187,8 +193,21 @@ class Calculator:
                 error.code, **({"matches": matches} if matches else {})
             ) from None
 
-    def reach(self, data: Data, site: Point) -> list[Reached]:
-        """The walk to each stop near the site. Stations use their closest entrance."""
+    def reach(self, data: Data, entrances: Sequence[Point]) -> list[Reached]:
+        """The shortest walk to each stop from any of the building's entrances."""
+        best: dict[tuple[str, str], Reached] = {}
+        for i, entrance in enumerate(entrances):
+            for r in self._reach_from(data, entrance, i):
+                key = r.stop.feed, r.stop.station_id
+                known = best.get(key)
+                if known is None or (
+                    r.walk and (known.walk is None or r.walk.distance_m < known.walk.distance_m)
+                ):
+                    best[key] = r
+        return list(best.values())
+
+    def _reach_from(self, data: Data, site: Point, entrance: int) -> list[Reached]:
+        """The walk to each stop near one entrance. Stations use their own closest entrance."""
         m = self.places.measuring
         targets = data.near(site, m.search_mi)
         origin, walks = data.network.measure(
@@ -212,6 +231,7 @@ class Calculator:
                 ),
                 target,
                 walk,
+                entrance,
             )
             for (feed, station), (target, walk) in best.items()
         ]
@@ -232,64 +252,70 @@ class Calculator:
         place_id: str | None = None,
         pin: Point | None = None,
         entrance_confirmed: bool = False,
+        more_entrances: Sequence[Point] = (),
     ) -> Iterator[dict]:
         """Yields {"step": ...} as each step starts, then {"result": ...}."""
         yield {"step": "locating"}
         with self._turn():
             data = self.data()
         place = self.locate(address, place_id)
-        site = pin or (place.lat, place.lon)
-        if not data.network.contains(*site):
-            raise CalculationError("outside_nyc")
-        moved = float(haversine_m(place.lat, place.lon, *site))
-        if moved > self.places.measuring.max_pin_move_mi * MILE_M:
-            raise CalculationError("pin_too_far")
+        entrances = [pin or (place.lat, place.lon), *more_entrances]
+        for entrance in entrances:
+            if not data.network.contains(*entrance):
+                raise CalculationError("outside_nyc")
+            moved = float(haversine_m(place.lat, place.lon, *entrance))
+            if moved > self.places.measuring.max_pin_move_mi * MILE_M:
+                raise CalculationError("pin_too_far")
 
         yield {"step": "finding_stops"}
         with self._turn():
-            reached = self.reach(data, site)
+            reached = self.reach(data, entrances)
 
         yield {"step": "counting_trips"}
         with self._turn():
-            result, boarding = (
-                count(
-                    [r.stop for r in reached],
-                    data.folders,
-                    self.feeds.feeds,
-                    version,
-                    self.rules,
-                    settings,
+            stops = [r.stop for r in reached]
+            schedules = read_schedules(stops, data.folders)
+
+            def counted(**changes: bool | str) -> Result:
+                settings = self.settings.with_values(**changes) if changes else self.settings
+                feeds = self.feeds.feeds
+                return count(stops, data.folders, feeds, version, self.rules, settings, schedules)
+
+            result = counted()
+            boarding = counted(count_requires_boarding=True)
+            classifications = [
+                note
+                for c in self.classifications
+                if (
+                    note := evidence.classification(
+                        c, result, counted(**{c.setting: c.alternative})
+                    )
                 )
-                for settings in (
-                    self.settings,
-                    self.settings.with_values(count_requires_boarding=True),
-                )
-            )
+            ]
 
         yield {"step": "scoring"}
         with self._turn():
+            choices = score_range(result, self.rules, self.settings)
             report = self.report(
-                result,
-                boarding,
-                place,
-                site,
-                pin is not None,
-                moved,
-                entrance_confirmed,
-                reached,
-                data,
+                result, place, entrances, pin is not None, entrance_confirmed, reached, data
             )
+            report["boarding_only"] = {
+                "points": boarding.score.points,
+                "weekday_trips": boarding.score.weekday,
+                "weekend_trips": boarding.score.weekend,
+            }
+            report["choices"] = evidence.score_choices(result, choices)
+            report["classifications"] = classifications
+            report["checklist"] = evidence.checklist(report, self.rules)
         report["result_id"] = self.results.add(report)
         yield {"result": report}
 
     def report(
         self,
         result: Result,
-        boarding: Result,
         place: Place,
-        site: Point,
+        entrances: Sequence[Point],
         pinned: bool,
-        moved_m: float,
         confirmed: bool,
         reached: list[Reached],
         data: Data,
@@ -297,6 +323,8 @@ class Calculator:
         rule, score = self.rules.versions[result.version], result.score
         walks = {(r.stop.feed, r.stop.station_id): r for r in reached}
         now = datetime.now(NEW_YORK)
+        site = entrances[0]
+        moved_m = float(haversine_m(place.lat, place.lon, *site))
 
         days = (result.weekday, *result.weekend_days)
 
@@ -313,7 +341,12 @@ class Calculator:
 
         def spot(feed: str, station_id: str) -> dict:
             r = walks[feed, station_id]
-            return {"lat": r.target.lat, "lon": r.target.lon, "walk_ends_at": r.target.kind}
+            return {
+                "lat": r.target.lat,
+                "lon": r.target.lon,
+                "walk_ends_at": r.target.kind,
+                "entrance": r.entrance + 1,
+            }
 
         routes = [
             {
@@ -356,7 +389,7 @@ class Calculator:
             for e in result.excluded
         ]
         feed_ids = list(data.folders)
-        report = {
+        return {
             "estimate_only": True,
             "version": result.version,
             "version_label": rule.label,
@@ -370,6 +403,7 @@ class Calculator:
                 "address_lon": place.lon,
                 "pin_moved": pinned,
                 "pin_moved_ft": round(moved_m * 3.28084) if pinned else 0,
+                "entrances": [{"lat": lat, "lon": lon} for lat, lon in entrances],
                 "entrance_confirmed": confirmed,
             },
             "generated_at": now.isoformat(timespec="seconds"),
@@ -390,20 +424,17 @@ class Calculator:
                 "extra_point": evidence.extra_point(score, rule, self.settings),
                 "next_tier": asdict(score.next_tier) if score.next_tier else None,
             },
-            "boarding_only": {
-                "points": boarding.score.points,
-                "weekday_trips": boarding.score.weekday,
-                "weekend_trips": boarding.score.weekend,
-            },
-            "completeness": evidence.completeness(site, self.feeds, data.folders, result, rule),
+            "completeness": evidence.completeness(
+                entrances, self.feeds, data.folders, result, rule
+            ),
             "trips_by_day": by_name(result.totals_by_day),
             "distance_limits_mi": self.rules.distance_limits_mi,
-            "areas": self.areas(data, site),
+            "areas": self.areas(data, entrances),
             "routes": routes,
             "excluded": excluded,
             "notice": None if routes else describe("no_qualifying_stops"),
             "warnings": self.warnings(data, reached, now),
-            "assumptions": self.assumptions(result.version, pinned, confirmed),
+            "assumptions": self.assumptions(result.version, pinned, len(entrances), confirmed),
             "not_evaluated": rule.not_evaluated,
             "rules": {
                 "version": self.rules.rules_version,
@@ -416,15 +447,22 @@ class Calculator:
             },
             "data": [self._feed_dates(f) for f in feed_ids] + self._place_dates(),
         }
-        report["checklist"] = evidence.checklist(report, self.rules)
-        return report
 
-    def areas(self, data: Data, site: Point) -> list[dict]:
+    def areas(self, data: Data, entrances: Sequence[Point]) -> list[dict]:
         """The walking areas for the map, widest first so the smaller one is drawn on top."""
         limits = sorted(set(self.rules.distance_limits_mi.values()), reverse=True)
-        shapes = data.network.areas(
-            site, [mi * MILE_M for mi in limits], self.places.measuring.max_snap_m
-        )
+        shapes = [
+            shapely.union_all(from_each)
+            for from_each in zip(
+                *(
+                    data.network.areas(
+                        e, [mi * MILE_M for mi in limits], self.places.measuring.max_snap_m
+                    )
+                    for e in entrances
+                ),
+                strict=True,
+            )
+        ]
         return [
             {
                 "miles": mi,
@@ -442,14 +480,20 @@ class Calculator:
             )
         return notes
 
-    def assumptions(self, version: Version, pinned: bool, confirmed: bool) -> list[str]:
+    def assumptions(
+        self, version: Version, pinned: bool, entrances: int, confirmed: bool
+    ) -> list[str]:
         rule, m = self.rules.versions[version], self.places.measuring
         start = "the pin you placed" if pinned else "the city's map point for the address"
+        what = "it is a functional entrance"
+        if entrances > 1:
+            start = f"whichever of the {entrances} entrances you placed is closest to the stop"
+            what = "they are functional entrances"
         return [
             rule.day_note,
-            f"Walks start at {start}, which you confirmed is a functional entrance."
+            f"Walks start at {start}. You confirmed that {what}."
             if confirmed
-            else f"Walks start at {start}. Nobody has confirmed that it is a functional entrance.",
+            else f"Walks start at {start}. Nobody has confirmed that {what}.",
             "Walks follow streets, sidewalks and paths in OpenStreetMap, plus a straight hop of "
             f"at most {m.max_snap_m:g} meters at each end.",
             "Walks to rail and ferry stops outside the subway end at the agency's map point.",
@@ -463,6 +507,9 @@ class Calculator:
             "downloaded": meta["downloaded_at"][:10],
             "week_of": meta["week_start"],
             "covers_to": meta["coverage_end"],
+            "published": meta["published"],
+            "url": meta["url"],
+            "sha256": meta["sha256"],
         }
 
     def _place_dates(self) -> list[dict]:
@@ -478,6 +525,8 @@ class Calculator:
                         "name": name,
                         "downloaded": meta["downloaded_at"][:10],
                         "published": meta.get("map_date") or meta["published"],
+                        "url": meta.get("url"),
+                        "sha256": meta.get("sha256"),
                     }
                 )
         return rows

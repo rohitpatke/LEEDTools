@@ -9,6 +9,7 @@ from transit_points.config import Circle, load_rules, load_settings
 from transit_points.counter import NearbyStop, count
 from transit_points.geo import MILE_M, haversine_m
 from transit_points.scoring import RouteTrips, score
+from transit_points.service import weekend_note
 
 
 @pytest.fixture(scope="module")
@@ -51,13 +52,14 @@ def test_v4_average_is_never_rounded_up(tmp_path, saturday, sunday, weekend, poi
     assert (result.weekend, result.points) == (weekend, points)
 
 
-def test_v4_average_needs_service_on_both_days_unless_configured(tmp_path):
+def test_v4_averages_a_day_with_no_trips_as_zero_unless_configured(tmp_path):
     b = Builder()
-    service(b, 72, 90, 0)
-    strict = b.count(tmp_path / "a", "A", version="v4")
+    service(b, 72, 80, 0)
+    result = b.count(tmp_path / "a", "A", version="v4")
+    assert (result.score.weekend, result.score.points) == (40, 1)
+    assert "one day has no trips" in weekend_note(result)
+    strict = b.count(tmp_path / "b", "A", version="v4", average_weekend_needs_both_days=True)
     assert (strict.score.weekend, strict.score.points) == (0, 0)
-    loose = b.count(tmp_path / "b", "A", version="v4", average_weekend_needs_both_days=False)
-    assert (loose.score.weekend, loose.score.points) == (45, 1)
 
 
 def test_two_half_trips_make_a_whole_number():

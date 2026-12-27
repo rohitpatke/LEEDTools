@@ -19,6 +19,7 @@ export type Config = {
     max_points: number;
     credit_max_points: number;
   }[];
+  max_entrances: number;
   map: string | null;
 };
 
@@ -36,6 +37,7 @@ export type Route = Point & {
   weekday_trips: number;
   weekend_trips: number;
   walk_ends_at: string;
+  entrance: number;
   path: [number, number][];
   share: { weekday: number; weekend: number };
   by_day: ByDay;
@@ -55,6 +57,22 @@ export type Excluded = Point & {
   reason: string;
 };
 
+/** A score that other eligible stops and directions would give. */
+export type OtherScore = {
+  points: number;
+  bonus_points: number;
+  weekday_trips: number;
+  weekend_trips: number;
+  changes: {
+    agency: string;
+    route: string;
+    mode: string;
+    stop: string;
+    direction: string;
+    walk_mi: number | null;
+  }[];
+};
+
 export type Tier = { points: number; weekday: number; weekend: number };
 
 export type Result = {
@@ -68,6 +86,7 @@ export type Result = {
     address_lon: number;
     pin_moved: boolean;
     pin_moved_ft: number;
+    entrances: Point[];
     entrance_confirmed: boolean;
   };
   generated_at: string;
@@ -93,6 +112,8 @@ export type Result = {
     };
   };
   boarding_only: { points: number; weekday_trips: number; weekend_trips: number };
+  choices: { summary: string; lowest: OtherScore; best: OtherScore };
+  classifications: { service: string; changes_points: boolean; text: string }[];
   completeness: {
     status: "incomplete" | "no_known_gaps";
     summary: string;
@@ -119,6 +140,8 @@ export type Result = {
     week_of?: string;
     covers_to?: string;
     published?: string | null;
+    url?: string | null;
+    sha256?: string | null;
   }[];
   result_id: string;
 };
@@ -128,6 +151,7 @@ export type Request = {
   address?: string;
   place_id?: string;
   pin?: Point;
+  more_entrances?: Point[];
   entrance_confirmed?: true;
 };
 

@@ -68,23 +68,10 @@ def address_search(request):
     )
 
 
-def build(root: Path) -> Calculator:
+def build(root: Path, source: Path | None = None) -> Calculator:
+    """source: a zipped schedule to use in place of the made-up one."""
     calc = Calculator(root, Geocoder(load_places(), httpx.MockTransport(address_search)))
-
-    b = Builder()
-    for n, (lat, lon) in {
-        "near": at(12, 10),
-        "far_bus": at(15, 10),
-        "station": at(16, 10),
-        "end0": at(35, 35),
-    }.items():
-        b.stop(n)
-        b.stops[n] |= {"stop_lat": f"{lat:.7f}", "stop_lon": f"{lon:.7f}"}
-    for service_id, trips in (("WK", 80), ("SA", 35), ("SU", 20)):
-        b.every("B1", service_id, "near", trips)
-        b.every("B2", service_id, "far_bus", trips)
-        b.every("6", service_id, "station", trips, kind="1")
-    source = b.zip(root / "feed.zip")
+    source = source or schedule().zip(root / "feed.zip")
 
     def fetch(feed, target):
         shutil.copy(source, target)
@@ -98,3 +85,20 @@ def build(root: Path) -> Calculator:
     assert calc.feed_store.update("mta_subway", MONDAY, fetch)["ok"]
     assert calc.place_store.update_walk(date(2026, 5, 4), write_grid(root / "grid.osm"))["ok"]
     return calc
+
+
+def schedule() -> Builder:
+    b = Builder()
+    for n, (lat, lon) in {
+        "near": at(12, 10),
+        "far_bus": at(15, 10),
+        "station": at(16, 10),
+        "end0": at(35, 35),
+    }.items():
+        b.stop(n)
+        b.stops[n] |= {"stop_lat": f"{lat:.7f}", "stop_lon": f"{lon:.7f}"}
+    for service_id, trips in (("WK", 80), ("SA", 35), ("SU", 20)):
+        b.every("B1", service_id, "near", trips)
+        b.every("B2", service_id, "far_bus", trips)
+        b.every("6", service_id, "station", trips, kind="1")
+    return b

@@ -156,6 +156,7 @@ class Measuring(Strict):
     walk_limit_mi: float
     max_snap_m: float
     max_pin_move_mi: float
+    max_entrances: int
     close_call_mi: float
     long_hop_m: float
 
@@ -179,6 +180,15 @@ class Setting(Strict):
         if self.value not in self.options:
             raise ValueError(f"{self.value!r} is not one of {self.options}")
         return self
+
+
+class Classification(Strict):
+    setting: str
+    alternative: bool | str
+    service: str
+    used: str
+    other: str
+    basis: str
 
 
 class Settings(Strict):
@@ -206,7 +216,7 @@ class Settings(Strict):
         return Settings.model_validate(data)
 
 
-def _read(name: str) -> dict:
+def _read(name: str):
     return yaml.safe_load(files(__package__).joinpath(name).read_text("utf-8"))
 
 
@@ -218,6 +228,11 @@ def load_rules() -> Rules:
 @cache
 def load_settings() -> Settings:
     return Settings.model_validate(_read("settings.yaml"))
+
+
+@cache
+def load_classifications() -> list[Classification]:
+    return [Classification.model_validate(c) for c in _read("classifications.yaml")]
 
 
 @cache

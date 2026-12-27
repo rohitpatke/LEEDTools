@@ -23,6 +23,7 @@ setWorkerUrl(workerUrl);
 addProtocol("pmtiles", new Protocol().tile);
 
 const NUDGE_FT = 25;
+const NEW_PIN_FT = 100; // how far from the chosen pin a new one appears
 const FT_PER_DEG = 364_567; // one degree of latitude
 const MOVES = { north: [1, 0], south: [-1, 0], west: [0, -1], east: [0, 1] } as const;
 type Move = keyof typeof MOVES;
@@ -38,7 +39,9 @@ type Props = {
   mapUrl: string | null;
   theme: Theme;
   pin: Point | null;
-  onPin: (pin: Point | null) => void;
+  more: Point[];
+  maxEntrances: number;
+  onEntrances: (first: Point | null, others: Point[]) => void;
   confirmed: boolean;
   onConfirm: (confirmed: boolean) => void;
   onRecalculate: (() => void) | null;
@@ -205,7 +208,7 @@ function styleFor(result: Result, theme: Theme, mapUrl: string | null, stops: St
   } satisfies StyleSpecification;
 }
 
-function pinElement(): HTMLElement {
+function pinElement(number: number | null): HTMLElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "site-pin";
@@ -214,11 +217,18 @@ function pinElement(): HTMLElement {
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(svg.namespaceURI, "path");
   path.setAttribute("d", "M16 1A14 14 0 0 0 2 15c0 10 14 24 14 24s14-14 14-24A14 14 0 0 0 16 1z");
-  const dot = document.createElementNS(svg.namespaceURI, "circle");
-  dot.setAttribute("cx", "16");
-  dot.setAttribute("cy", "15");
-  dot.setAttribute("r", "5");
-  svg.append(path, dot);
+  const mark = document.createElementNS(svg.namespaceURI, number ? "text" : "circle");
+  if (number) {
+    mark.setAttribute("x", "16");
+    mark.setAttribute("y", "21");
+    mark.setAttribute("text-anchor", "middle");
+    mark.textContent = String(number);
+  } else {
+    mark.setAttribute("cx", "16");
+    mark.setAttribute("cy", "15");
+    mark.setAttribute("r", "5");
+  }
+  svg.append(path, mark);
   button.append(svg);
   return button;
 }
@@ -238,30 +248,46 @@ function popupFor(name: string, lines: string): HTMLElement {
 }
 
 export default function ResultMap(props: Props) {
-  const { result, mapUrl, theme, pin, onPin, confirmed, onConfirm, onRecalculate } = props;
+  const { result, mapUrl, theme, pin, more, maxEntrances, onEntrances } = props;
+  const { confirmed, onConfirm, onRecalculate } = props;
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<LibreMap>(null);
-  const marker = useRef<Marker>(null);
+  const markers = useRef<Marker[]>([]);
   const [failed, setFailed] = useState(false);
   const [showExcluded, setShowExcluded] = useState(true);
   const [said, setSaid] = useState("");
   const here = pin ?? { lat: result.site.address_lat, lon: result.site.address_lon };
-  const now = useRef({ here, onPin });
-  now.current = { here, onPin };
+  const entrances = [here, ...more];
+  const [chosen, setChosen] = useState(0);
+  const several = entrances.length > 1;
+  const pinName = (i: number) => (several ? `Entrance ${i + 1}` : "Pin");
+  const now = useRef({ entrances, pin, more, onEntrances, pinName });
+  now.current = { entrances, pin, more, onEntrances, pinName };
 
-  function place(next: Point) {
-    now.current.onPin({ lat: round(next.lat), lon: round(next.lon) });
+  function place(i: number, next: Point) {
+    const { pin, more, onEntrances } = now.current;
+    const spot = { lat: round(next.lat), lon: round(next.lon) };
+    if (i === 0) onEntrances(spot, more);
+    else onEntrances(pin, more.with(i - 1, spot));
   }
 
-  function nudge(move: Move) {
-    const { lat, lon } = now.current.here;
-    const [up, right] = MOVES[move];
-    const step = NUDGE_FT / FT_PER_DEG;
-    place({
-      lat: lat + up * step,
-      lon: lon + (right * step) / Math.cos((lat * Math.PI) / 180),
-    });
-    setSaid(`Pin moved ${NUDGE_FT} feet ${move}.`);
+  function nudge(i: number, move: Move) {
+    place(i, shifted(now.current.entrances[i]!, move, NUDGE_FT));
+    setSaid(`${now.current.pinName(i)} moved ${NUDGE_FT} feet ${move}.`);
+  }
+
+  function add() {
+    onEntrances(pin, [...more, rounded(shifted(entrances[chosen]!, "east", NEW_PIN_FT))]);
+    setChosen(entrances.length);
+    setSaid(`Entrance ${entrances.length + 1} added. Move it to where it belongs.`);
+  }
+
+  function remove() {
+    // The first pin stands for the address, so its place is taken by the next entrance.
+    if (chosen === 0) onEntrances(more[0]!, more.slice(1));
+    else onEntrances(pin, more.toSpliced(chosen - 1, 1));
+    setChosen(0);
+    setSaid(`Entrance ${chosen + 1} removed.`);
   }
 
   useEffect(() => {
@@ -301,7 +327,7 @@ export default function ResultMap(props: Props) {
     if (near && near.shape.type === "Polygon")
       for (const [lon, lat] of near.shape.coordinates[0]!) bounds.extend([lon!, lat!]);
     for (const s of stops) if (s.counted) bounds.extend([s.lon, s.lat]);
-    bounds.extend([result.site.lon, result.site.lat]);
+    for (const e of result.site.entrances) bounds.extend([e.lon, e.lat]);
     made.fitBounds(bounds, { padding: 36, maxZoom: 17, animate: false });
 
     for (const id of ["counted", "excluded"]) {
@@ -316,30 +342,46 @@ export default function ResultMap(props: Props) {
       made.on("mouseleave", id, () => (made.getCanvas().style.cursor = ""));
     }
 
-    const element = pinElement();
-    marker.current = new Marker({ element, draggable: true, anchor: "bottom" })
-      .setLngLat([now.current.here.lon, now.current.here.lat])
-      .addTo(made);
-    element.setAttribute("aria-label", "Building entrance pin. Drag it, or use the arrow keys.");
-    marker.current.on("dragend", () => {
-      const { lat, lng } = marker.current!.getLngLat();
-      place({ lat, lon: lng });
-      setSaid("Pin moved.");
-    });
-    element.addEventListener("keydown", (event) => {
-      const move = ARROWS[event.key];
-      if (!move) return;
-      event.preventDefault();
-      event.stopPropagation(); // or the map would pan as well
-      nudge(move);
-    });
     return () => made.remove();
     // The parent remounts this component for a new result or theme.
   }, []);
 
+  // Pins are made again only when one is added or removed, so that a moved pin keeps the focus.
   useEffect(() => {
-    marker.current?.setLngLat([here.lon, here.lat]);
-  }, [here.lat, here.lon]);
+    if (!map.current) return;
+    const made = entrances.map((spot, i) => {
+      const element = pinElement(several ? i + 1 : null);
+      const marker = new Marker({ element, draggable: true, anchor: "bottom" })
+        .setLngLat([spot.lon, spot.lat])
+        .addTo(map.current!);
+      const name = several ? `Building entrance ${i + 1} pin` : "Building entrance pin";
+      element.setAttribute("aria-label", `${name}. Drag it, or use the arrow keys.`);
+      element.addEventListener("focus", () => setChosen(i));
+      marker.on("dragend", () => {
+        const { lat, lng } = marker.getLngLat();
+        setChosen(i);
+        place(i, { lat, lon: lng });
+        setSaid(`${now.current.pinName(i)} moved.`);
+      });
+      element.addEventListener("keydown", (event) => {
+        const move = ARROWS[event.key];
+        if (!move) return;
+        event.preventDefault();
+        event.stopPropagation(); // or the map would pan as well
+        nudge(i, move);
+      });
+      return marker;
+    });
+    markers.current = made;
+    return () => made.forEach((marker) => marker.remove());
+  }, [entrances.length]);
+
+  const spots = JSON.stringify(entrances);
+  useEffect(() => {
+    markers.current.forEach((marker, i) => {
+      marker.setLngLat([entrances[i]!.lon, entrances[i]!.lat]);
+    });
+  }, [spots]);
 
   function toggleExcluded(show: boolean) {
     setShowExcluded(show);
@@ -364,7 +406,7 @@ export default function ResultMap(props: Props) {
               <path d="M16 1A14 14 0 0 0 2 15c0 10 14 24 14 24s14-14 14-24A14 14 0 0 0 16 1z" />
               <circle cx="16" cy="15" r="5" />
             </svg>
-            Site, where walks start
+            {several ? "Entrances, where walks start" : "Site, where walks start"}
           </li>
           <li>
             <svg viewBox="0 0 22 22" className="key-counted">
@@ -420,23 +462,59 @@ export default function ResultMap(props: Props) {
 
       <fieldset className="move-pin">
         <legend>Move the pin to the building entrance</legend>
-        <p className="hint">Drag the pin on the map, or move it {NUDGE_FT} feet at a time.</p>
+        <p className="hint">
+          Drag the pin on the map, or move it {NUDGE_FT} feet at a time. If the building has other
+          functional entrances, add them too. Each stop is measured from the closest one.
+        </p>
+        {several && (
+          <fieldset className="entrances">
+            <legend>Entrance to move</legend>
+            {entrances.map((_, i) => (
+              <label key={i} className="check">
+                <input
+                  type="radio"
+                  name="entrance"
+                  checked={chosen === i}
+                  onChange={() => setChosen(i)}
+                />
+                Entrance {i + 1}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <div className="buttons">
           {(Object.keys(MOVES) as Move[]).map((move) => (
-            <button key={move} type="button" onClick={() => nudge(move)}>
+            <button key={move} type="button" onClick={() => nudge(chosen, move)}>
               {move[0]!.toUpperCase() + move.slice(1)}
             </button>
           ))}
           <button
             type="button"
-            aria-disabled={!pin || undefined}
+            aria-disabled={(!pin && !several) || undefined}
             onClick={() => {
-              if (!pin) return;
-              onPin(null);
-              setSaid("Pin is back at the address.");
+              if (!pin && !several) return;
+              onEntrances(null, []);
+              setChosen(0);
+              setSaid("There is one pin, back at the address.");
             }}
           >
             Reset
+          </button>
+        </div>
+        <div className="buttons">
+          <button
+            type="button"
+            aria-disabled={entrances.length >= maxEntrances || undefined}
+            onClick={() => entrances.length < maxEntrances && add()}
+          >
+            Add another entrance
+          </button>
+          <button
+            type="button"
+            aria-disabled={!several || undefined}
+            onClick={() => several && remove()}
+          >
+            {several ? `Remove entrance ${chosen + 1}` : "Remove entrance"}
           </button>
         </div>
         <label className="check">
@@ -448,14 +526,16 @@ export default function ResultMap(props: Props) {
               setSaid("");
             }}
           />
-          The pin is at a functional entrance of the building
+          {several
+            ? "Every pin is at a functional entrance of the building"
+            : "The pin is at a functional entrance of the building"}
         </label>
         <p role="status">
           {said} {said && onRecalculate && "Recalculate to update the results."}
         </p>
         {onRecalculate && (
           <button type="button" className="primary" onClick={onRecalculate}>
-            Recalculate from the pin
+            Recalculate from the {several ? "pins" : "pin"}
           </button>
         )}
       </fieldset>
@@ -463,6 +543,17 @@ export default function ResultMap(props: Props) {
   );
 }
 
+/** A point some feet away in one direction. */
+function shifted({ lat, lon }: Point, move: Move, feet: number): Point {
+  const [up, right] = MOVES[move];
+  const step = feet / FT_PER_DEG;
+  return {
+    lat: lat + up * step,
+    lon: lon + (right * step) / Math.cos((lat * Math.PI) / 180),
+  };
+}
+
+const rounded = (p: Point): Point => ({ lat: round(p.lat), lon: round(p.lon) });
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 const mode = (id: string) =>
   id === "rapid_rail" ? MODES[id]!.label : MODES[id]!.label.toLowerCase();

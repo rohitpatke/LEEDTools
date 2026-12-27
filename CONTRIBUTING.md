@@ -7,7 +7,7 @@ Report security problems as [SECURITY.md](SECURITY.md) describes, not in an issu
 
 1. **Never invent transit data or LEED rules.** Link the official source in your pull request.
 2. **If something is ambiguous, make it a setting.** Add it to `settings.yaml` with the
-   conservative choice as its default and a plain sentence that says why. It then appears in every
+   choice that claims less service as its default and a plain sentence that says why. It then appears in every
    result and report by itself.
 
 ## Set up
@@ -25,6 +25,8 @@ Tests use a made-up city, so they need no downloads. Add a test for each change 
 
 - **LEED thresholds or distances:** edit `leed_rules.yaml` and raise `rules_version`. Every tier
   must keep its tests at one below, equal and one above.
+- **Golden answers:** never change a number in `tests/golden/` to make a test pass. Work it out again
+  by hand first.
 - **A new agency:** add its feed and host to `feeds.yaml` and remove it from `not_loaded`. Use only
   official feeds whose terms allow this use. Then run `scripts/cross_check.py`, which recounts
   trips with separate code.

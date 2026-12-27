@@ -223,6 +223,33 @@ test("confirming the entrance is asked for and reaches the results", async ({ pa
   await expect(box).not.toBeChecked();
 });
 
+test("a second entrance can be added, moved, used and removed", async ({ page }) => {
+  await results(page);
+  const rows = page.locator("#routes ~ table tbody tr");
+  await expect(rows).toHaveCount(2);
+  await page.getByRole("button", { name: "Add another entrance" }).click();
+  await expect(page.locator(".site-pin")).toHaveCount(2);
+  await expect(page.getByRole("radio", { name: "Entrance 2" })).toBeChecked();
+  await expect(page.getByText("Out of date.", { exact: true })).toBeVisible();
+  // It starts 100 feet east. Ten more moves put it 350 feet closer to B2.
+  for (let i = 0; i < 10; i++) await page.getByRole("button", { name: "East" }).click();
+  await page.getByRole("checkbox", { name: /Every pin is at a functional entrance/ }).check();
+  await page.getByRole("button", { name: "Recalculate from the pins" }).click();
+  await expect(score(page)).toBeFocused();
+  await expect(page.getByText(/measured from 2 entrances/)).toBeVisible();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: "B2" })).toContainText("from entrance 2");
+  await expect(page.getByText("Done: Functional entrances confirmed")).toBeVisible();
+  await expect(page.locator(".site-pin")).toHaveCount(2);
+
+  await page.getByRole("radio", { name: "Entrance 1" }).check();
+  await page.getByRole("button", { name: "Remove entrance 1" }).click();
+  await expect(page.locator(".site-pin")).toHaveCount(1);
+  await page.getByRole("button", { name: "Reset" }).click();
+  await page.getByRole("button", { name: "Recalculate from the pin", exact: true }).click();
+  await expect(rows).toHaveCount(2);
+});
+
 test("LEED v4 shows the weekend average and the share of each route", async ({ page }) => {
   await fill(page, "10 TEST STREET", "LEED v4");
   await calculate(page).click();

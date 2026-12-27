@@ -1,13 +1,15 @@
 # Choices the LEED text or the transit data leave open. Where the text gives no answer the
-# default is the conservative one. Every choice is listed on every result.
+# default is the one that claims less service. That does not always give the lowest score: under
+# v4, fewer trips on the busiest route can earn the extra point. So every result also shows the
+# scores that other stop and direction choices give.
 stop_choice:
   value: closest
   options: [closest, most_trips]
-  why: "LEED counts one stop per route but does not say which. 'closest' uses the shortest walk. 'most_trips' uses the busiest stop in range."
+  why: "LEED counts one stop per route but does not say which, so results also show the scores other choices give. 'closest' uses the shortest walk. 'most_trips' uses the busiest stop in range."
 direction_choice:
   value: lower
   options: [lower, higher]
-  why: "LEED counts one direction per route but does not say which. 'lower' uses the direction with fewer trips."
+  why: "LEED counts one direction per route. A LEEDuser expert advises the smaller number. 'lower' uses the direction with fewer trips."
 merge_sbs_with_local:
   value: true
   options: [true, false]
@@ -23,7 +25,7 @@ sbs_mode:
 staten_island_railway_is_commuter_rail:
   value: false
   options: [true, false]
-  why: "Affects only the v4 commuter-rail/ferry table. As rapid rail it must meet the higher main table."
+  why: "The Staten Island Railway counts as rapid rail. This affects only the v4 commuter-rail/ferry table: as rapid rail it must meet the higher main table."
 roosevelt_island_tram_is_rail:
   value: false
   options: [true, false]
@@ -41,9 +43,9 @@ count_requires_boarding:
   options: [true, false]
   why: "A trip counts where riders can get on or off, so drop-off-only stops and the last stop count. A boarding-only total is shown for comparison."
 average_weekend_needs_both_days:
-  value: true
+  value: false
   options: [true, false]
-  why: "v4 weekend average: if Saturday or Sunday has no trips at all, the weekend counts as zero. This comes from USGBC's v4 Neighborhood Development guide and is assumed to apply here."
+  why: "v4 weekend average: a Saturday or Sunday with no trips is averaged in as zero. Only USGBC's guide for a different rating system, Neighborhood Development, rules out a day with no trips. Set this to true to apply that rule."
 bonus_requires_weekday_and_weekend:
   value: true
   options: [true, false]

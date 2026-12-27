@@ -31,7 +31,9 @@ type Props = {
   stale: boolean;
   running: boolean;
   pin: Point | null;
-  onPin: (pin: Point | null) => void;
+  more: Point[];
+  maxEntrances: number;
+  onEntrances: (first: Point | null, others: Point[]) => void;
   confirmed: boolean;
   onConfirm: (confirmed: boolean) => void;
   onRecalculate: (() => void) | null;
@@ -75,7 +77,9 @@ export function Results(props: Props) {
             mapUrl={props.mapUrl}
             theme={props.theme}
             pin={props.pin}
-            onPin={props.onPin}
+            more={props.more}
+            maxEntrances={props.maxEntrances}
+            onEntrances={props.onEntrances}
             confirmed={props.confirmed}
             onConfirm={props.onConfirm}
             onRecalculate={stale ? onRecalculate : null}
@@ -217,9 +221,10 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
       </h2>
       <p>
         {result.version_label}, {result.address}
-        {result.site.pin_moved &&
-          `, with the pin moved ${count(result.site.pin_moved_ft)} feet`}.{" "}
-        <strong>Estimate only.</strong> {result.scope}
+        {result.site.pin_moved && `, with the pin moved ${count(result.site.pin_moved_ft)} feet`}
+        {result.site.entrances.length > 1 &&
+          `, measured from ${result.site.entrances.length} entrances`}
+        . <strong>Estimate only.</strong> {result.scope}
       </p>
       <div className={result.completeness.status === "incomplete" ? "problem" : "note"}>
         <p>
@@ -231,7 +236,7 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
         <div className="problem">
           <p>
             <strong>Entrance not confirmed.</strong> Walks start at the pin. In the Map section,
-            move it to a functional entrance, tick the box and recalculate.
+            move it to a functional entrance, add any others, tick the box and recalculate.
           </p>
         </div>
       )}
@@ -266,6 +271,17 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
         </div>
       </dl>
       {score.extra_point && <p>{score.extra_point}</p>}
+      <Choices result={result} />
+      {result.classifications.map((c) => (
+        <div key={c.service} className={c.changes_points ? "problem" : "note"}>
+          <p>
+            <strong>
+              {c.changes_points ? "Score depends on a judgment." : "Judgment, same score."}
+            </strong>{" "}
+            {c.text}
+          </p>
+        </div>
+      ))}
       {score.table !== "main" && (
         <p>Scored on the table for sites served only by commuter rail or ferry.</p>
       )}
@@ -306,6 +322,42 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
         {sentence(rules.note)} Rules file {rules.version}.
       </p>
     </section>
+  );
+}
+
+/** What other stops and directions would give, since LEED leaves the pick to the project team. */
+function Choices({ result }: { result: Result }) {
+  const { summary, lowest, best } = result.choices;
+  const others = [
+    { title: "Highest", ...best },
+    { title: "Lowest", ...lowest },
+  ].filter((o) => o.changes.length > 0);
+  return (
+    <>
+      <p>
+        <strong>Other stops and directions.</strong> {summary}
+      </p>
+      {others.map((o) => (
+        <details key={o.title}>
+          <summary>
+            {o.title} score found: {plural(o.points, "point")}
+          </summary>
+          <p>
+            {count(o.weekday_trips)} weekday and {count(o.weekend_trips)} weekend trips
+            {o.bonus_points > 0 && ", with the extra point for route diversity"}. The other routes
+            stay as counted, and these change:
+          </p>
+          <ul>
+            {o.changes.map((c) => (
+              <li key={`${c.agency} ${c.route}`}>
+                {c.route} from {c.stop} toward {c.direction}
+                {c.walk_mi !== null && `, ${miles(c.walk_mi)} walk`}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+    </>
   );
 }
 
@@ -372,6 +424,9 @@ function Routes({ result }: { result: Result }) {
                 <Cell label="Stop">
                   {r.stop}
                   {r.walk_ends_at !== "stop" && <span className="hint"> {r.walk_ends_at}</span>}
+                  {result.site.entrances.length > 1 && (
+                    <span className="hint"> from entrance {r.entrance}</span>
+                  )}
                   {r.checks.length > 0 && (
                     <span className="hint">
                       {" "}
@@ -590,6 +645,21 @@ function Assumptions({ result }: { result: Result }) {
           ))}
         </tbody>
       </table>
+      <details>
+        <summary>Schedule files used</summary>
+        <p>The SHA-256 code identifies the exact file, so the same data can be found again.</p>
+        <ul className="files">
+          {result.data
+            .filter((d) => d.sha256)
+            .map((d) => (
+              <li key={d.name}>
+                {d.name}: {d.url}
+                <br />
+                SHA-256 {d.sha256}
+              </li>
+            ))}
+        </ul>
+      </details>
     </section>
   );
 }

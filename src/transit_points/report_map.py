@@ -186,12 +186,17 @@ def excluded_mark(modes: dict, mode: str, x: float, y: float) -> str:
     )
 
 
-def pin(x: float, y: float, scale: float = 0.6) -> str:
+def pin(x: float, y: float, scale: float = 0.6, number: int | None = None) -> str:
+    mark = '<circle cx="16" cy="15" r="5" fill="#fff"/>'
+    if number:
+        mark = (
+            '<text x="16" y="21" text-anchor="middle" font-size="17" font-weight="700" '
+            f'fill="#fff">{number}</text>'
+        )
     return (
         f'<g transform="translate({x - 16 * scale:.1f} {y - 39 * scale:.1f}) scale({scale})">'
         f'<path d="M16 1A14 14 0 0 0 2 15c0 10 14 24 14 24s14-14 14-24A14 14 0 0 0 16 1z" '
-        f'fill="{INK}" stroke="#fff" stroke-width="2"/><circle cx="16" cy="15" r="5" fill="#fff"/>'
-        "</g>"
+        f'fill="{INK}" stroke="#fff" stroke-width="2"/>{mark}</g>'
     )
 
 
@@ -309,7 +314,7 @@ def draw(result: dict, modes: dict, tiles: Path | None) -> Markup:
     near = min(areas)
     show = np.vstack(
         [
-            [[site["lon"], site["lat"]]],
+            [[e["lon"], e["lat"]] for e in site["entrances"]],
             shapely.get_coordinates(areas[near]),
             np.array([(lon, lat) for lat, lon in counted]).reshape(-1, 2),
         ]
@@ -320,13 +325,13 @@ def draw(result: dict, modes: dict, tiles: Path | None) -> Markup:
     def at(place):
         return view.lonlat(np.array([[place[1], place[0]]]))[0]
 
-    here = at((site["lat"], site["lon"]))
+    starts = [at((e["lat"], e["lon"])) for e in site["entrances"]]
     marks = {place: at(place) for place in counted}
     # Street names keep clear of these.
     taken = [shapely.Point(p).buffer(9) for p in marks.values()]
     taken += [shapely.Point(at(place)).buffer(6) for place in others]
+    taken += [shapely.box(x - 10, y - 24, x + 10, y + 2) for x, y in starts]
     taken += [
-        shapely.box(here[0] - 10, here[1] - 24, here[0] + 10, here[1] + 2),
         shapely.box(0, HEIGHT - 32, 150, HEIGHT),
         shapely.box(WIDTH - 36, 0, WIDTH, 48),
         shapely.box(WIDTH - 130, HEIGHT - 12, WIDTH, HEIGHT),
@@ -372,7 +377,8 @@ def draw(result: dict, modes: dict, tiles: Path | None) -> Markup:
     for place, _ in sorted(keys.items(), key=lambda item: -item[1]):
         x, y = marks[place]
         layers.append(counted_mark(modes, counted[place], x, y))
-    layers.append(pin(*here))
+    for i, (x, y) in enumerate(starts, 1):
+        layers.append(pin(x, y, number=i if len(starts) > 1 else None))
     layers += _numbers(keys, marks)
     layers += [
         _scale(view),

@@ -4,6 +4,10 @@ Estimates LEED BD+C: New Construction transit points for a New York City address
 **Estimate only. Not affiliated with, or endorsed by, USGBC or the MTA.** Check every threshold
 against the official USGBC rating system.
 
+It gives version-specific, evidence-supported preliminary transit credit estimates for LEED v4, v4.1
+and v5, subject to source completeness and project-specific verification. It is not a LEED-validated
+calculation.
+
 Give it an address and a LEED version (v4, v4.1 or v5). It measures the walk to every nearby stop,
 counts weekday and weekend trips from the published schedules, and shows the points on a page with
 a map, a route table and a PDF report.
@@ -83,7 +87,8 @@ web address. Transport icons on the page and in the report come from one file,
 
 Walks follow OpenStreetMap streets and paths from the site to each stop, or to the nearest
 entrance of a subway station. They start at the city's map point for the address, or at the pin if
-it was moved to the real entrance. `scripts/cross_check_walk.py` compares random walks with OSMnx.
+it was moved to the real entrance. A building can have up to five functional entrances. Each stop is
+then measured from the closest one, and each route still counts once. `scripts/cross_check_walk.py` compares random walks with OSMnx.
 
 ## How trips are counted
 
@@ -96,15 +101,24 @@ it was moved to the real entrance. `scripts/cross_check_walk.py` compares random
    trips. A trip is dropped only if the feed lists one vehicle twice. Every result also shows the
    total for boarding only.
 5. Trips are added up by day. The weekday with the fewest counts. The weekend figure is the average
-   of Saturday and Sunday for v4, and the day with the most for v4.1 and v5.
+   of Saturday and Sunday for v4, and the day with the most for v4.1 and v5. A v4 weekend day with no
+   trips is averaged in as zero, and the result says to confirm that with a reviewer.
 6. Both the weekday and weekend minimums must be met for a tier. Under v4, one more point is added
    if two or more routes serve the site and none supplies over 60% of its own trips.
+7. LEED leaves the stop and direction for each route to the project team. The defaults claim less
+   service, but under v4 that can raise the score, because it can earn the extra point. So the app
+   also scores the other eligible choices and shows the lowest and highest results it found.
+
+Whether Select Bus Service, the Roosevelt Island Tram and the Staten Island Railway fit a LEED type
+is a judgment. [Transit classifications](docs/transit-classifications.md) explains each one, and a
+result says when its trips or score depend on it.
 
 ## When a result is incomplete
 
 NJ Transit, Westchester Bee-Line and some private buses and ferries are not loaded. A result near a
 place they serve is marked incomplete, on the page and on every page of the PDF. The places are in
-`feeds.yaml`. A result also says whether someone confirmed the pin as a functional entrance, and
+`feeds.yaml`. Elsewhere, a result says "no known gaps". That is not proof of a complete list, so its
+checklist always asks for a check of local transit maps. A result also says whether someone confirmed the pin as a functional entrance, and
 which walks to check on site.
 
 - **NJ Transit** gives its schedules only to [registered developers](https://developer.njtransit.com/).
@@ -120,6 +134,7 @@ If you have accepted those terms, add the feed to `feeds.yaml` as described in
 | --- | --- |
 | `leed_rules.yaml` | Distances, tiers and points for v4, v4.1 and v5 |
 | `settings.yaml` | Choices LEED or the data leave open, each listed on every result |
+| `classifications.yaml` | Services whose LEED type is a judgment, and the other reading of each |
 | `feeds.yaml` | Feed addresses, allowed hosts, size limits, agencies not loaded |
 | `places.yaml` | Street, background map, subway entrance and address search sources, and walking limits |
 
@@ -134,6 +149,12 @@ last good copy stays live and every result says so.
 
 `scripts/cross_check.py` recounts random stops straight from a raw feed with separate code, as a
 check on the pipeline.
+
+Every result lists the address, download date and SHA-256 code of each file it used. Old files are not
+kept, so save the agency timetables for a submission when you make the report.
+
+`tests/golden/` holds a small fixed schedule with answers worked out by hand, so that the score and the
+PDF cannot drift away from the LEED tables together.
 
 ## Data and attribution
 

@@ -1,0 +1,6 @@
+stop_id,stop_name,stop_lat,stop_lon
+near,Near Street,40.7489932,-73.9757567
+mid,Middle Street,40.7489932,-73.9721959
+rail,Rail Station,40.7489932,-73.9710089
+west,West Terminal,40.7669796,-73.9876261
+east,East Terminal,40.7669796,-73.9496440

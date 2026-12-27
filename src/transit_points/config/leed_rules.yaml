@@ -1,6 +1,6 @@
 # LEED BD+C: New Construction transit rules, kept out of the code on purpose.
 # Bump rules_version whenever a value changes; it is printed on every result.
-rules_version: "2026.12-2"
+rules_version: "2026.12-3"
 verify_note: "verify against the official USGBC rating system"
 
 # Walking distance limits, in miles, from a functional entry.
@@ -80,7 +80,7 @@ versions:
       - "Planned stops are not counted. They can qualify if they are sited, funded and under construction in time, which schedules do not show."
       - "Temporary reroutes are not adjusted for."
     references:
-      - {title: "LEED v5 BD+C Rating System, February 2026, LTc3", url: "https://www.usgbc.org/sites/default/files/2026-03/LEED%20v5%20BD%2BC%20Rating%20System_February%202026_tracked.pdf"}
+      - {title: "LEED v5 BD+C Rating System, July 2026 edition, LTc3 Compact and Connected Development", url: "https://www.usgbc.org/sites/default/files/2026-07/LEED%20v5%20BD%2BC%20Rating%20System_July%202026.pdf"}
     tiers:
       - {weekday: 72, weekend: 30, points: 1, verify: "verify against the official USGBC rating system"}
       - {weekday: 132, weekend: 78, points: 2, verify: "verify against the official USGBC rating system"}

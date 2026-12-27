@@ -1,0 +1,21 @@
+# Services whose LEED type is a judgment. Each names a setting, the other reading of it, and why the
+# default was chosen. A result says so when the other reading would change its trips or points.
+# The reasoning is in docs/transit-classifications.md.
+- setting: sbs_mode
+  alternative: brt
+  service: "Select Bus Service"
+  used: "ordinary bus, 0.25 mi"
+  other: "bus rapid transit, 0.5 mi"
+  basis: "LEED's reference guide describes bus rapid transit as running on exclusive bus lanes or other transit rights-of-way. The name alone does not show that for a route."
+- setting: roosevelt_island_tram_is_rail
+  alternative: true
+  service: "Roosevelt Island Tram"
+  used: "a service LEED does not name, 0.25 mi"
+  other: "passenger rail, 0.5 mi"
+  basis: "LEED does not name aerial trams, so the shorter limit is used."
+- setting: staten_island_railway_is_commuter_rail
+  alternative: true
+  service: "Staten Island Railway"
+  used: "rapid rail, on the main table"
+  other: "commuter rail, on the v4 table for sites served only by commuter rail or ferry"
+  basis: "It runs like a subway line all day, so it has to meet the main table."

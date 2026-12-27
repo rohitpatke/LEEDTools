@@ -16,8 +16,8 @@ MESSAGES = {
         "Enter an address in the Bronx, Brooklyn, Manhattan, Queens or Staten Island.",
     ),
     "pin_too_far": (
-        "The pin is too far from the address.",
-        "Move the pin back near the building, or search for the address where the pin is.",
+        "A pin is too far from the address.",
+        "Move every pin back near the building, or search for the address where the pin is.",
     ),
     "no_walking_path": (
         "We couldn't find a street or path near that point.",

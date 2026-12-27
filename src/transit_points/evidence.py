@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 
 import shapely
 
-from .config import Circle, Feeds, Rules, Settings, VersionRules
+from .choices import Alternative, Range
+from .config import Circle, Classification, Feeds, Rules, Settings, VersionRules
 from .counter import CountedRoute, Result
 from .geo import MILE_M, haversine_m
 from .scoring import Score
@@ -19,23 +20,37 @@ def percent(share: float) -> str:
     return f"{share * 100:.1f}%"
 
 
-def _near(site: Point, circles: list[Circle]) -> list[str]:
-    return [c.place for c in circles if haversine_m(*site, c.lat, c.lon) <= c.miles * MILE_M]
+def _near(entrances: Sequence[Point], circles: list[Circle]) -> list[str]:
+    return [
+        c.place
+        for c in circles
+        if any(haversine_m(*e, c.lat, c.lon) <= c.miles * MILE_M for e in entrances)
+    ]
+
+
+def _times(n: float) -> str:
+    return f"{n:,}"
 
 
 def completeness(
-    site: Point, feeds: Feeds, loaded: Collection[str], result: Result, rule: VersionRules
+    entrances: Sequence[Point],
+    feeds: Feeds,
+    loaded: Collection[str],
+    result: Result,
+    rule: VersionRules,
 ) -> dict:
     """Which known services are missing, and whether any of them may run near this site."""
     missing = []
     for feed_id, feed in feeds.feeds.items():
         if feed_id not in loaded:
-            places = _near(site, feed.near) if feed.near else ["this site"]
+            places = _near(entrances, feed.near) if feed.near else ["this site"]
             missing.append({"name": feed.agency, "why": "its schedule is missing", "near": places})
     for other in feeds.not_loaded:
-        places = _near(site, other.near)
-        if other.inside and shapely.contains_xy(shapely.Polygon(other.inside.outline), *site):
-            places.append(other.inside.name)
+        places = _near(entrances, other.near)
+        if other.inside:
+            outline = shapely.Polygon(other.inside.outline)
+            if any(shapely.contains_xy(outline, *e) for e in entrances):
+                places.append(other.inside.name)
         missing.append({"name": other.name, "why": other.why, "near": places})
     gaps = [m for m in missing if m["near"]]
     return {
@@ -45,7 +60,8 @@ def completeness(
             + "; ".join(f"{m['name']} (near {' and '.join(m['near'])})" for m in gaps)
             + "."
             if gaps
-            else "No known gaps near this site. Services that are never counted are "
+            else "No known gaps near this site. That is not proof that every service was found, "
+            "so check local transit maps for anything missing. Services that are never counted are "
             "listed with the warnings."
         ),
         "effect": _effect(result.score, rule) if gaps else None,
@@ -96,6 +112,71 @@ def extra_point(score: Score, rule: VersionRules, settings: Settings) -> str | N
     return f"Includes 1 extra point for several routes. {facts}"
 
 
+def _alternative(found: Alternative) -> dict:
+    return {
+        "points": found.tally.score.points,
+        "bonus_points": found.tally.score.bonus_points,
+        "weekday_trips": found.tally.score.weekday,
+        "weekend_trips": found.tally.score.weekend,
+        "changes": [
+            {
+                "agency": r.agency,
+                "route": r.route,
+                "mode": r.mode,
+                "stop": c.stop_name,
+                "direction": c.heading,
+                "walk_mi": None if c.distance_mi is None else round(c.distance_mi, 3),
+            }
+            for r, c in found.changes
+        ],
+    }
+
+
+def score_choices(result: Result, found: Range) -> dict:
+    """How the score moves with the stop and direction a team picks for each route."""
+    low, high = found.lowest.tally.score.points, found.best.tally.score.points
+    looked = (
+        "Every eligible combination was scored."
+        if found.every_combination
+        else "There are too many combinations to score them all, so these are the lowest and "
+        "highest found."
+    )
+    if low == high:
+        summary = f"No other eligible stop or direction was found that changes the score. {looked}"
+    else:
+        summary = (
+            f"Other eligible stops and directions give from {low} to {high} points. This estimate "
+            f"gives {result.score.points}. {looked}"
+        )
+    return {
+        "summary": summary,
+        "lowest": _alternative(found.lowest),
+        "best": _alternative(found.best),
+    }
+
+
+def classification(item: Classification, result: Result, other: Result) -> dict | None:
+    """A service whose LEED type is a judgment, if the other reading would change anything here."""
+    now, then = result.score, other.score
+    if (now.points, now.weekday, now.weekend) == (then.points, then.weekday, then.weekend):
+        return None
+    changes = now.points != then.points
+    effect = (
+        f"the score would be {then.points} instead of {now.points}"
+        if changes
+        else f"the score would still be {now.points}"
+    )
+    return {
+        "service": item.service,
+        "changes_points": changes,
+        "text": (
+            f"{item.service} is counted as {item.used}. If it were {item.other}, {effect}, with "
+            f"{_times(then.weekday)} weekday and {_times(then.weekend)} weekend trips. "
+            f"{item.basis}"
+        ),
+    }
+
+
 def walk_checks(
     route: CountedRoute, limit_mi: float, end_hop_m: float, exact_end: bool, places
 ) -> list[str]:
@@ -121,13 +202,16 @@ def checklist(report: dict, rules: Rules) -> list[dict]:
         {"done": True, "text": "Trips by route, stop, direction and day, with departure times."},
         {
             "done": report["site"]["entrance_confirmed"],
-            "text": "Functional entrance confirmed as the start of every walk.",
+            "text": "Functional entrance confirmed as the start of every walk."
+            if len(report["site"]["entrances"]) == 1
+            else "Functional entrances confirmed as the starts of every walk.",
         },
         {
-            "done": not gaps,
-            "text": "No known transit service missing near the site."
-            if not gaps
-            else "Missing services near the site added by hand from their own timetables.",
+            "done": False,
+            "text": "Missing services near the site added by hand from their own timetables, and "
+            "the list of nearby transit checked for anything else."
+            if gaps
+            else "List of nearby transit checked for services this app does not know about.",
         },
         {
             "done": not walks,
@@ -135,7 +219,23 @@ def checklist(report: dict, rules: Rules) -> list[dict]:
             if not walks
             else f"Flagged walks checked on site: {', '.join(walks)}.",
         },
+        *(
+            [
+                {
+                    "done": False,
+                    "text": "LEED type agreed for: "
+                    + ", ".join(c["service"] for c in report["classifications"])
+                    + ".",
+                }
+            ]
+            if report["classifications"]
+            else []
+        ),
         {"done": False, "text": "Agency timetables saved for the days counted."},
+        {
+            "done": False,
+            "text": "Rating system edition and addenda recorded for the project's registration.",
+        },
         {
             "done": False,
             "text": f"Thresholds and method checked: {rules.verify_note}, with current addenda.",

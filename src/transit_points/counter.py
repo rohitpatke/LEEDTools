@@ -28,6 +28,18 @@ class NearbyStop:
 
 
 @dataclass(frozen=True)
+class Choice:
+    """A stop and direction that LEED would also let a team count for a route."""
+
+    station_id: str
+    stop_name: str
+    direction_id: str
+    heading: str
+    distance_mi: float | None
+    by_day: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class CountedRoute:
     feed: str
     agency: str
@@ -43,6 +55,7 @@ class CountedRoute:
     other_direction_by_day: tuple[int, ...] | None
     other_heading: str | None
     departures: dict[int, tuple[int, ...]] = field(repr=False)  # day -> seconds after midnight
+    choices: tuple[Choice, ...] = field(repr=False)  # every eligible one, the counted one included
 
 
 @dataclass(frozen=True)
@@ -182,6 +195,52 @@ def _pick(by_direction: Mapping[str, list[_Option]], settings: Settings) -> _Opt
     return choose(best, key=lambda o: (o.rank()[:2], o.direction))
 
 
+Schedules = Mapping[str, list[tuple]]
+
+
+def read_schedules(stops: Iterable[NearbyStop], folders: Mapping[str, Path]) -> Schedules:
+    """Reads each feed once, so that one site can be counted under several settings."""
+    stations: dict[str, set[str]] = defaultdict(set)
+    for stop in stops:
+        if stop.feed not in folders:
+            raise ValueError(f"feed not loaded: {stop.feed}")
+        stations[stop.feed].add(stop.station_id)
+    return {feed: _read(folders[feed], sorted(wanted)) for feed, wanted in stations.items()}
+
+
+@dataclass(frozen=True)
+class Tally:
+    """The days that count for a set of routes, and the score they give."""
+
+    weekday: int
+    weekend_days: tuple[int, ...]
+    empty_day: bool
+    totals_by_day: tuple[int, ...]
+    score: Score
+
+
+def tally(
+    trips: Sequence[tuple[str, tuple[int, ...]]], version: Version, rules: Rules, settings: Settings
+) -> Tally:
+    """Scores routes given as (mode, trips by day). The days are chosen for the whole site."""
+    totals = tuple(sum(by_day[d] for _, by_day in trips) for d in range(7))
+    weekday = min(WEEKDAYS, key=lambda d: totals[d])
+    if rules.versions[version].weekend_basis == "average":
+        weekend_days = tuple(WEEKEND)
+    else:
+        weekend_days = (max(WEEKEND, key=lambda d: totals[d]),)
+    empty = (
+        settings.average_weekend_needs_both_days.value
+        and any(totals[d] for d in weekend_days)
+        and not all(totals[d] for d in weekend_days)
+    )
+    routes = [
+        RouteTrips(mode, by_day[weekday], 0 if empty else mean([by_day[d] for d in weekend_days]))
+        for mode, by_day in trips
+    ]
+    return Tally(weekday, weekend_days, empty, totals, score(routes, version, rules, settings))
+
+
 def count(
     stops: Iterable[NearbyStop],
     folders: Mapping[str, Path],
@@ -189,11 +248,13 @@ def count(
     version: Version,
     rules: Rules,
     settings: Settings,
+    schedules: Schedules | None = None,
 ) -> Result:
+    stops = list(stops)
+    if schedules is None:
+        schedules = read_schedules(stops, folders)
     stations: dict[str, dict[str, NearbyStop]] = defaultdict(dict)
     for stop in stops:
-        if stop.feed not in folders:
-            raise ValueError(f"feed not loaded: {stop.feed}")
         stations[stop.feed][stop.station_id] = stop
 
     rule = rules.versions[version]
@@ -215,7 +276,7 @@ def count(
             boardable,
             serves_riders,
             trips,
-        ) in _read(folders[feed_id], sorted(wanted)):
+        ) in schedules[feed_id]:
             key, name, mode = _route_identity(route_id, route_name, mode, feed, settings)
             stop = wanted[station_id]
             limit = rules.distance_limits_mi[mode]
@@ -307,6 +368,18 @@ def count(
                 other_direction_by_day=others[0].by_day if others else None,
                 other_heading=others[0].heading if others else None,
                 departures={d: tuple(t) for d, t in sorted(picked.times.items())},
+                choices=tuple(
+                    Choice(
+                        o.stop.station_id,
+                        o.stop_name,
+                        o.direction,
+                        o.heading,
+                        o.stop.distance_mi,
+                        o.by_day,
+                    )
+                    for o in options
+                    if any(o.by_day)
+                ),
             )
         )
         for option in options:
@@ -314,30 +387,14 @@ def count(
                 leave_out(option, f"route {name} is already counted at {picked.stop_name}")
 
     counted.sort(key=lambda r: (r.mode, r.agency, r.route))
-    totals = tuple(sum(r.by_day[d] for r in counted) for d in range(7))
-    weekday = min(WEEKDAYS, key=lambda d: totals[d])
-    if rule.weekend_basis == "average":
-        weekend_days = tuple(WEEKEND)
-    else:
-        weekend_days = (max(WEEKEND, key=lambda d: totals[d]),)
-    empty = (
-        settings.average_weekend_needs_both_days.value
-        and any(totals[d] for d in weekend_days)
-        and not all(totals[d] for d in weekend_days)
-    )
-    trips = [
-        RouteTrips(
-            r.mode, r.by_day[weekday], 0 if empty else mean([r.by_day[d] for d in weekend_days])
-        )
-        for r in counted
-    ]
+    found = tally([(r.mode, r.by_day) for r in counted], version, rules, settings)
     return Result(
         version=version,
-        weekday=weekday,
-        weekend_days=weekend_days,
-        weekend_has_empty_day=empty,
-        totals_by_day=totals,
+        weekday=found.weekday,
+        weekend_days=found.weekend_days,
+        weekend_has_empty_day=found.empty_day,
+        totals_by_day=found.totals_by_day,
         routes=counted,
         excluded=sorted(excluded.values(), key=lambda e: (e.agency, e.route, e.stop_name)),
-        score=score(trips, version, rules, settings),
+        score=found.score,
     )

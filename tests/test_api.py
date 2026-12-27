@@ -141,6 +141,17 @@ def test_pin_must_stay_near_the_address(client):
     assert error(client, address=SECRET, pin={"lat": lat, "lon": lon})["code"] == "pin_too_far"
 
 
+def test_more_entrances(client):
+    lat, lon = at(12, 10)
+    body = {"version": "v5", "address": SECRET, "more_entrances": [{"lat": lat, "lon": lon}]}
+    assert {r["route"] for r in result(client, **body)["routes"]} == {"B1", "B2", "6"}
+    lat, lon = at(16, 10)
+    body["more_entrances"].append({"lat": lat, "lon": lon})
+    assert error(client, **body)["code"] == "pin_too_far"
+    body["more_entrances"] = [{"lat": at(9, 10)[0], "lon": at(9, 10)[1]}] * 5
+    assert client.post("/api/calculate", json=body).status_code == 422
+
+
 def test_no_qualifying_stops_is_a_zero_with_an_explanation(client):
     r = result(client, address="99 REMOTE STREET")
     assert (r["score"]["points"], r["routes"]) == (0, [])
