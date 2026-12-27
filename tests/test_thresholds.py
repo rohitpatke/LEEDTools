@@ -44,9 +44,14 @@ def test_threshold_edges(version, mode, weekday, weekend, earned, below, off_wee
 
 def test_every_threshold_is_marked_for_verification():
     rules = load_rules()
-    for version in rules.versions.values():
-        for tier in [*version.tiers, *(version.commuter_only_tiers or [])]:
-            assert tier.verify == "verify against the official USGBC rating system"
+    for version, rule in rules.versions.items():
+        for tier in [*rule.tiers, *(rule.commuter_only_tiers or [])]:
+            assert tier.verify == (
+                "verified by an external audit against USGBC's July 2026 edition, "
+                "check governing addenda"
+                if version == "v5"
+                else "verify against the official USGBC rating system"
+            )
 
 
 def test_next_tier_shortfall():

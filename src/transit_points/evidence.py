@@ -259,7 +259,7 @@ def walk_checks(
     return notes
 
 
-def checklist(report: dict, rules: Rules) -> list[dict]:
+def checklist(report: dict, rules: Rules, rule: VersionRules) -> list[dict]:
     """What a LEED submission needs, and which parts this report already covers.
 
     Some items stay open whatever the app knows, because only the project team can close them. So
@@ -319,10 +319,28 @@ def checklist(report: dict, rules: Rules) -> list[dict]:
             "done": False,
             "text": "Rating system edition and addenda recorded for the project's registration.",
         },
-        {
-            "done": False,
-            "text": f"Thresholds and method checked: {rules.verify_note}, with current addenda.",
-        },
+        *(
+            [
+                {
+                    "done": True,
+                    "text": "Thresholds verified against USGBC's July 2026 edition by "
+                    "an external audit.",
+                },
+                {
+                    "done": False,
+                    "text": "Project-level compliance checked against the governing "
+                    "edition and its addenda.",
+                },
+            ]
+            if rule.threshold_note
+            else [
+                {
+                    "done": False,
+                    "text": f"Thresholds and method checked: {rules.verify_note}, with current "
+                    "addenda.",
+                }
+            ]
+        ),
     ]
 
 

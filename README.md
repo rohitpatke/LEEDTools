@@ -176,10 +176,10 @@ No transit or map data is part of this repository. Each copy of the app download
 | --- | --- | --- |
 | Subway, bus and rail schedules | [MTA](https://www.mta.info/developers), stored on your own server | [MTA terms](https://www.mta.info/developers/terms-and-conditions) |
 | NYC Ferry schedules | [NYC Ferry](https://ferry.nyc/developer-tools) | Developer terms on that page |
-| PATH schedules | [Port Authority of New York and New Jersey](https://www.panynj.gov/path/) | No terms found on its download page |
+| PATH schedules | [Port Authority of New York and New Jersey](https://www.panynj.gov/path/) | None found, permission not confirmed |
 | Nassau bus schedules | [NICE](https://www.nicebus.com/Passenger-Information/App-showcase) | [NICE developer agreement](https://www.nicebus.com/NiceBus/media/NiceBus-Images/131030_Legal-Agreements.pdf), accepted by downloading |
-| NY Waterway ferry schedules | [NY Waterway](https://www.nywaterway.com/) | No terms found |
-| Roosevelt Island tram and bus schedules | Roosevelt Island Operating Corporation, through [Trillium](https://trilliumtransit.com/) | No terms found |
+| NY Waterway ferry schedules | [NY Waterway](https://www.nywaterway.com/) | None found, permission not confirmed |
+| Roosevelt Island tram and bus schedules | Roosevelt Island Operating Corporation, through [Trillium](https://trilliumtransit.com/) | None found, permission not confirmed |
 | Staten Island Ferry schedules | NYC DOT | [NYC Open Data terms](https://www.nyc.gov/html/data/terms.html) |
 | Subway entrances | MTA, on [data.ny.gov](https://data.ny.gov/d/i9wp-a4ja) | data.ny.gov terms of use |
 | Address search | [NYC GeoSearch](https://geosearch.planninglabs.nyc), NYC Department of City Planning | |
@@ -201,4 +201,4 @@ to report a vulnerability, and [docs/security-review.md](docs/security-review.md
 
 [PolyForm Noncommercial License 1.0.0](LICENSE). You may use, change and share the code for any
 noncommercial purpose. It is source-available, not open source, because it does not allow commercial use.
-The code up to commit `079083d` was published under Apache-2.0, and copies of it keep that license.
+Earlier versions had a different license. See [License history](docs/license-history.md).

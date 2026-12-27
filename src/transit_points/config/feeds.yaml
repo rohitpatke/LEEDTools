@@ -28,7 +28,8 @@ allowed_hosts:
 # acceptance is one of:
 #   by_download  the source says that using the data means accepting its terms
 #   operator     whoever runs the app must accept first, and record it in deployment/terms.yaml
-#   none_found   the source publishes no terms that could be found
+#   none_found   the source publishes no terms that could be found. The feed is used, but every result
+#                says that permission is not confirmed until one is recorded in deployment/terms.yaml
 # When a source changes its terms, change version, and any recorded acceptance has to be renewed.
 feeds:
   mta_subway:
@@ -112,7 +113,7 @@ feeds:
       reviewed: 2026-12-27
       acceptance: none_found
       commercial_use: not_stated
-      summary: "No terms were found where the Port Authority publishes the file. That is not the same as permission, so ask before any other use."
+      summary: "No terms or license were found on the Port Authority's download page. Its sites say only 'All rights reserved'."
     route_types: {"1": subway}
     merge_same_name_stops: true  # the feed lists each platform as its own stop
     walks_need_checking: true
@@ -149,12 +150,12 @@ feeds:
     agency: "NY Waterway"
     url: "https://nywaterway.connexionz.net/rtt/public/resource/gtfs.zip"
     terms:
-      url: null
+      url: "https://www.nywaterway.com/TermsAndConditions.aspx"
       version: "none found"
       reviewed: 2026-12-27
       acceptance: none_found
       commercial_use: not_stated
-      summary: "No terms were found where NY Waterway publishes the file. That is not the same as permission, so ask before any other use."
+      summary: "No terms were found for the schedule file. NY Waterway's website terms say its website content may not be used without permission, and do not mention schedule data."
     route_types: {"4": ferry}
     near:
       - {place: "Midtown, West 39th Street", lat: 40.7606, lon: -74.0039, miles: 0.5}
@@ -169,7 +170,7 @@ feeds:
       reviewed: 2026-12-27
       acceptance: none_found
       commercial_use: not_stated
-      summary: "No terms were found where Trillium publishes the file. That is not the same as permission, so ask before any other use."
+      summary: "No terms or license were found from the Roosevelt Island Operating Corporation, or from Trillium, which publishes the file for it."
     route_types: {"0": aerial_tram, "3": bus}
     near:
       - {place: "Roosevelt Island", lat: 40.7620, lon: -73.9500, miles: 1.0}

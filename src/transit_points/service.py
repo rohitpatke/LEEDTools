@@ -318,7 +318,9 @@ class Calculator:
             report["choices"] = evidence.score_choices(result, choices)
             report["classifications"] = classifications
             report["zero_day"] = evidence.zero_day(result, stricter)
-            report["checklist"] = evidence.checklist(report, self.rules)
+            report["checklist"] = evidence.checklist(
+                report, self.rules, self.rules.versions[version]
+            )
             report["standing"] = evidence.standing(report["checklist"])
         report["result_id"] = self.results.add(report)
         yield {"result": report}
@@ -448,7 +450,7 @@ class Calculator:
             "not_evaluated": rule.not_evaluated,
             "rules": {
                 "version": self.rules.rules_version,
-                "note": self.rules.verify_note,
+                "note": rule.threshold_note or self.rules.verify_note,
                 "references": [r.model_dump() for r in rule.references],
                 "tiers": [
                     t.model_dump()
@@ -525,6 +527,9 @@ class Calculator:
                 "version": terms.version,
                 "reviewed": terms.reviewed.isoformat(),
                 "summary": terms.summary,
+                "confirmed": not self.feed_store.permissions.unconfirmed(
+                    feed_id, self.feeds.feeds[feed_id]
+                ),
             },
         }
 

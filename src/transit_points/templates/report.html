@@ -214,7 +214,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
 <h2 style="margin-top: 16pt">Transit services not loaded</h2>
 <ul>{% for m in r.completeness.missing %}<li>{{ m.name }}: {{ m.why }}.{% if m.near %} May run near this site ({{ m.near|join(", ") }}).{% endif %}</li>{% endfor %}</ul>
 <h2 style="margin-top: 16pt">USGBC sources</h2>
-<p>This project could not open USGBC's documents directly. Its rules come from published copies and guides, so compare them with these sources and the latest addenda.</p>
+<p>This project's author could not open USGBC's documents directly, so its rules come from published copies and guides. Compare them with these sources and the addenda that govern your project.</p>
 <ul>{% for x in r.rules.references %}<li>{{ x.title }}{% if x.url %}<br><span class="muted url">{{ x.url }}</span>{% endif %}</li>{% endfor %}</ul>
 <h2 style="margin-top: 16pt">Assumptions</h2>
 <ul>{% for text in r.assumptions %}<li>{{ text }}</li>{% endfor %}</ul>
@@ -231,7 +231,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
 </table>
 <h3>Files used</h3>
 <p>The SHA-256 code identifies the exact file, so the same data can be found again. Each source's terms apply to its data.</p>
-<ul class="url">{% for d in r.data if d.sha256 %}<li>{{ d.name }}: {{ d.url }}<br>SHA-256 {{ d.sha256 }}{% if d.terms is defined %}<br>Terms ({{ d.terms.version }}, read {{ d.terms.reviewed|day }}): {{ d.terms.url or "none" }}. {{ d.terms.summary }}{% endif %}</li>{% endfor %}</ul>
+<ul class="url">{% for d in r.data if d.sha256 %}<li>{{ d.name }}: {{ d.url }}<br>SHA-256 {{ d.sha256 }}{% if d.terms is defined %}<br>Terms ({{ d.terms.version }}, read {{ d.terms.reviewed|day }}): {{ d.terms.url or "none" }}. {% if not d.terms.confirmed %}<b>Permission not confirmed.</b> {% endif %}{{ d.terms.summary }}{% endif %}</li>{% endfor %}</ul>
 <p class="muted" style="margin-top: 8pt">Map and walking data © OpenStreetMap contributors, available under the Open Database License, prepared by BBBike. Schedules from the MTA, NYC Ferry, NYC DOT, PATH, NICE, NY Waterway and Roosevelt Island Operating Corporation (through Trillium). Subway entrances from data.ny.gov.</p>
 </section>
 

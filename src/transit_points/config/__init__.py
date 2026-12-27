@@ -45,6 +45,7 @@ class VersionRules(Strict):
     requires_paired_service: bool
     weekend_basis: Literal["average", "highest"]
     day_note: str
+    threshold_note: str | None = None  # who checked the tiers, where that is known
     not_evaluated: list[str]
     references: list[Reference] = Field(min_length=1)
     tiers: list[Tier] = Field(min_length=1)

@@ -70,7 +70,7 @@ def print_result(result: Result, store: Store, provisional: bool, times: bool) -
         weekend += " average"
     print(
         f"{rule.label} ({rule.credit}), estimate only. Rules {rules.rules_version}, "
-        f"{rules.verify_note}."
+        f"{rule.threshold_note or rules.verify_note}."
     )
     print(
         f"\n{s.points} of {s.max_points} points"
@@ -216,7 +216,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "terms":
         refused = store.refused()
         for feed_id, feed in feeds.feeds.items():
-            print(f"{feed_id}: {'OFF, ' + refused[feed_id] if feed_id in refused else 'in use'}")
+            state = "in use"
+            if feed_id in refused:
+                state = f"OFF, {refused[feed_id]}"
+            elif store.permissions.unconfirmed(feed_id, feed):
+                state = "in use, permission not confirmed"
+            print(f"{feed_id}: {state}")
             print_terms(feed.terms)
         for other in feeds.not_loaded:
             print(f"{other.name}: not loaded, {other.why}")

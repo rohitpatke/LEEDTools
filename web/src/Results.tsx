@@ -670,8 +670,9 @@ function Assumptions({ result }: { result: Result }) {
       </ul>
       <h3>USGBC sources</h3>
       <p>
-        This project could not open USGBC's documents directly. Its rules come from published copies
-        and guides, so compare them with these sources and the latest addenda.
+        This project's author could not open USGBC's documents directly, so its rules come from
+        published copies and guides. Compare them with these sources and the addenda that govern
+        your project.
       </p>
       <ul>
         {result.rules.references.map(({ title, url }) => (
@@ -720,7 +721,9 @@ function Assumptions({ result }: { result: Result }) {
                   <>
                     <br />
                     {d.terms.url ? <a href={d.terms.url}>Terms</a> : "Terms"} ({d.terms.version},
-                    read {day(d.terms.reviewed)}): {d.terms.summary}
+                    read {day(d.terms.reviewed)}):{" "}
+                    {!d.terms.confirmed && <strong>Permission not confirmed. </strong>}
+                    {d.terms.summary}
                   </>
                 )}
               </li>

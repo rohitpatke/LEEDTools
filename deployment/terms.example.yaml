@@ -2,14 +2,15 @@
 
 # Feeds this copy of the app must not download or use, by their name in feeds.yaml.
 turned_off: []
-# turned_off: [nice]
+# turned_off: [ny_waterway, path]
 
-# Terms that whoever runs this copy has accepted, for feeds with "acceptance: operator".
-# version must match the one in feeds.yaml. No included feed needs an entry today.
+# Terms that whoever runs this copy accepted, or permissions that a source gave them.
+# version must match the one in feeds.yaml. expires_on is optional: the last day it is good for.
 accepted: {}
 # accepted:
-#   some_feed:
-#     version: "2026-01"
+#   ny_waterway:
+#     version: "none found"
 #     accepted_on: 2027-01-05
+#     expires_on: 2027-12-31
 #     accepted_by: "Name of the person or organization"
-#     permitted_use: "Education and demonstration"
+#     permitted_use: "Education and demonstration, by email from NY Waterway"

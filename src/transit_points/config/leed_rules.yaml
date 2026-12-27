@@ -1,6 +1,6 @@
 # LEED BD+C: New Construction transit rules, kept out of the code on purpose.
 # Bump rules_version whenever a value changes; it is printed on every result.
-rules_version: "2026.12-4"
+rules_version: "2026.12-5"
 verify_note: "verify against the official USGBC rating system"
 
 # Walking distance limits, in miles, from a functional entry.
@@ -75,6 +75,7 @@ versions:
     requires_paired_service: false
     weekend_basis: highest
     day_note: "The weekday is the one with the fewest trips and the weekend day is the one with the most, as LEED v5 states."
+    threshold_note: "an external audit on December 27, 2026 verified these v5 thresholds against USGBC's July 2026 edition. Project-level compliance, and the edition and addenda that govern the project's registration, still need checking"
     not_evaluated:
       - "Option 1 (surrounding density) and Option 2, Path 2 (project-sponsored transit, up to 2 points) are not evaluated."
       - "Planned stops are not counted. They can qualify if they are sited, funded and under construction in time, which schedules do not show."
@@ -82,7 +83,7 @@ versions:
     references:
       - {title: "LEED v5 BD+C Rating System, July 2026 edition, LTc3 Compact and Connected Development", url: "https://www.usgbc.org/sites/default/files/2026-07/LEED%20v5%20BD%2BC%20Rating%20System_July%202026.pdf"}
     tiers:
-      - {weekday: 72, weekend: 30, points: 1, verify: "verify against the official USGBC rating system"}
-      - {weekday: 132, weekend: 78, points: 2, verify: "verify against the official USGBC rating system"}
-      - {weekday: 160, weekend: 120, points: 3, verify: "verify against the official USGBC rating system"}
-      - {weekday: 360, weekend: 216, points: 4, verify: "verify against the official USGBC rating system"}
+      - {weekday: 72, weekend: 30, points: 1, verify: "verified by an external audit against USGBC's July 2026 edition, check governing addenda"}
+      - {weekday: 132, weekend: 78, points: 2, verify: "verified by an external audit against USGBC's July 2026 edition, check governing addenda"}
+      - {weekday: 160, weekend: 120, points: 3, verify: "verified by an external audit against USGBC's July 2026 edition, check governing addenda"}
+      - {weekday: 360, weekend: 216, points: 4, verify: "verified by an external audit against USGBC's July 2026 edition, check governing addenda"}

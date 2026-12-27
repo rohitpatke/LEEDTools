@@ -49,6 +49,10 @@ class Store:
             if (why := self.permissions.refusal(feed_id, feed))
         }
 
+    def unconfirmed(self) -> list[str]:
+        """The feeds in use without published terms or a recorded permission."""
+        return [f for f in self.loaded() if self.permissions.unconfirmed(f, self.feeds.feeds[f])]
+
     def warnings(self, today: date) -> list[str]:
         """Missing agencies, stale copies and failed updates. Shown on every result."""
         notes = [f"Not loaded, so not counted: {n.name} ({n.why})." for n in self.feeds.not_loaded]
@@ -68,6 +72,11 @@ class Store:
             notes += [f"{feed.agency}: {w}" for w in meta["warnings"]]
             if feed.note:
                 notes.append(f"{feed.agency}: {feed.note}")
+        if names := [self.feeds.feeds[f].agency for f in self.unconfirmed()]:
+            notes.append(
+                "Permission not confirmed: no published terms were found for the schedules of "
+                f"{', '.join(names)}. They are used here for education and demonstration only."
+            )
         return notes
 
     def update(self, feed_id: str, reference: date, fetch: Fetch | None = None) -> dict:

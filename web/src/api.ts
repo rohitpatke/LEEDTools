@@ -150,7 +150,13 @@ export type Result = {
     published?: string | null;
     url?: string | null;
     sha256?: string | null;
-    terms?: { url: string | null; version: string; reviewed: string; summary: string };
+    terms?: {
+      url: string | null;
+      version: string;
+      reviewed: string;
+      summary: string;
+      confirmed: boolean;
+    };
   }[];
   result_id: string;
 };

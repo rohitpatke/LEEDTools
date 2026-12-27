@@ -1,0 +1,4 @@
+# Results are never at an address of their own, so there is only one page to index.
+User-agent: *
+Disallow: /api/
+Disallow: /tiles/
