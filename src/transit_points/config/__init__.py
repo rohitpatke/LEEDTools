@@ -141,6 +141,7 @@ class Setting(Strict):
 
 
 class Settings(Strict):
+    stop_choice: Setting
     direction_choice: Setting
     merge_sbs_with_local: Setting
     merge_express_variants: Setting

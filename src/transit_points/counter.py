@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -138,10 +138,20 @@ def _read(folder: Path, stations: list[str]) -> list[tuple]:
         con.close()
 
 
+def _stop_rank(settings: Settings) -> Callable[[_Option], tuple]:
+    if settings.stop_choice.value == "most_trips":
+        return _Option.rank
+    # Closest first. Stops equally far, or not measured, fall back to the busiest.
+    return lambda o: (-(o.stop.distance_mi or 0.0), *o.rank())
+
+
 def _pick(by_direction: Mapping[str, list[_Option]], settings: Settings) -> _Option | None:
     """The best stop in each direction, then the direction the settings ask for."""
-    best = [max(options, key=_Option.rank) for options in by_direction.values()]
-    best = [option for option in best if any(option.by_day)]
+    best = [
+        max(usable, key=_stop_rank(settings))
+        for options in by_direction.values()
+        if (usable := [option for option in options if any(option.by_day)])
+    ]
     if not best:
         return None
     choose = min if settings.direction_choice.value == "lower" else max
@@ -241,7 +251,7 @@ def count(
                 leave_out(option, "riders cannot board here (drop-off only or last stop)")
             continue
         others = [
-            max(s.values(), key=_Option.rank)
+            max(s.values(), key=_stop_rank(settings))
             for d, s in directions.items()
             if d != picked.direction
         ]

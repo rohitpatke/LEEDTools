@@ -1,5 +1,9 @@
 # Choices the LEED text or the transit data leave open. Each has a conservative
 # default (never the option that scores higher) and is listed on every result.
+stop_choice:
+  value: closest
+  options: [closest, most_trips]
+  why: "LEED counts one stop per route but does not say which. 'closest' uses the shortest walk. 'most_trips' uses the busiest stop in range."
 direction_choice:
   value: lower
   options: [lower, higher]

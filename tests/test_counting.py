@@ -212,6 +212,21 @@ def test_frequencies_are_expanded(tmp_path):
     assert only(b.count(tmp_path, "A")).departures[0] == (22200, 23100, 24000, 24900)
 
 
+def test_closest_stop_is_used_by_default(tmp_path):
+    b = Builder()
+    b.every("1", "WK", "A", 3)
+    b.every("1", "WK", "B", 5)
+    stops = ("A", 0.1), ("B", 0.2)
+    assert only(b.count(tmp_path / "closest", *stops)).by_day[0] == 3
+    assert only(b.count(tmp_path / "most", *stops, stop_choice="most_trips")).by_day[0] == 5
+
+
+def test_closest_stop_must_be_one_riders_can_board_at(tmp_path):
+    b = Builder()
+    b.trip("1", "WK", [("X", "07:00:00"), ("A", "08:00:00", "1", "0"), ("B", "08:05:00"), FAR])
+    assert only(b.count(tmp_path, ("A", 0.1), ("B", 0.2))).station_id == "B"
+
+
 # Which day
 
 
