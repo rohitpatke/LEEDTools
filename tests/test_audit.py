@@ -106,14 +106,14 @@ def test_missing_path_feed_near_a_path_station_is_incomplete(calculator):
     was, unrelated = calculator.feeds, []
     try:
         calculator.feeds = was.model_copy(update={"not_loaded": unrelated})
-        assert run(calculator)["completeness"]["status"] == "no_known_gaps"
+        assert run(calculator)["completeness"]["status"] == "coverage_not_verified"
         calculator.feeds = was.model_copy(
             update={"feeds": was.feeds | {"path": path}, "not_loaded": unrelated}
         )
         found = run(calculator)["completeness"]
     finally:
         calculator.feeds = was
-    assert found["status"] == "incomplete"
+    assert found["status"] == "known_missing_service"
     assert (
         "PATH (near 33rd Street)" in found["summary"] and "not a final answer" in found["summary"]
     )

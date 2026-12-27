@@ -159,16 +159,6 @@ def test_every_classification_is_a_real_setting():
         settings.with_values(**{c.setting: c.alternative})
 
 
-def test_no_known_gaps_is_not_called_complete(calculator, monkeypatch):
-    monkeypatch.setattr(calculator, "feeds", calculator.feeds.model_copy(update={"not_loaded": []}))
-    result = run(calculator)
-    assert result["completeness"]["status"] == "no_known_gaps"
-    assert "not proof" in result["completeness"]["summary"]
-    inventory = next(c for c in result["checklist"] if "nearby transit checked" in c["text"])
-    assert not inventory["done"]
-    assert any("addenda" in c["text"] and not c["done"] for c in result["checklist"])
-
-
 def test_schedule_files_can_be_traced(calculator):
     feed = run(calculator)["data"][0]
     assert feed["url"].startswith("https://")

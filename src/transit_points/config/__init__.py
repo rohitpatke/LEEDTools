@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from functools import cache
 from importlib.resources import files
 from typing import Literal
@@ -93,9 +94,21 @@ class Outline(Strict):
     outline: list[tuple[float, float]] = Field(min_length=3)
 
 
+class Terms(Strict):
+    """What a source allows. See the top of feeds.yaml."""
+
+    url: str | None
+    version: str
+    reviewed: date | None  # when they were last read. None keeps the feed off.
+    acceptance: Literal["by_download", "operator", "none_found"]
+    commercial_use: Literal["not_restricted", "not_stated", "restricted"]
+    summary: str
+
+
 class Feed(Strict):
     agency: str
     url: str
+    terms: Terms
     route_types: dict[str, str]
     express_variants: dict[str, str] = {}
     sbs_suffix: str | None = None
@@ -103,13 +116,15 @@ class Feed(Strict):
     merge_same_name_stops: bool = False
     walks_need_checking: bool = False  # the feed's points are not station entrances
     near: list[Circle] = []
+    inside: list[Outline] = []
 
 
 class NotLoaded(Strict):
     name: str
     why: str
+    terms: Terms | None = None
     near: list[Circle] = []
-    inside: Outline | None = None
+    inside: list[Outline] = []
 
 
 class Feeds(Strict):

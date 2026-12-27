@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .config import Feeds
+from .permissions import load_permissions
 from .slot import Slot
 
 DAILY, WEEKLY = timedelta(days=1), timedelta(days=7)
@@ -19,7 +20,10 @@ PLACES = ("walk", "entrances", "tiles")  # after the feeds, so the site opens wi
 
 
 def slots(data: Path, feeds: Feeds) -> dict[str, tuple[Slot, timedelta]]:
-    return {f: (Slot(data / "feeds" / f), DAILY) for f in feeds.feeds} | {
+    """Everything to keep fresh. Feeds that their terms keep off are left alone."""
+    permissions = load_permissions()
+    allowed = [f for f, feed in feeds.feeds.items() if not permissions.refusal(f, feed)]
+    return {f: (Slot(data / "feeds" / f), DAILY) for f in allowed} | {
         p: (Slot(data / "places" / p), WEEKLY) for p in PLACES
     }
 

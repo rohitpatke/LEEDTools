@@ -56,6 +56,8 @@ Then calculate an address you know, and download its PDF.
 
 ## Look after it
 
+- **Data terms:** this app is for noncommercial use only. [Data terms](data-terms.md) says what each
+  agency allows, and how to turn a feed off.
 - **New schedules** arrive by themselves. If a download fails or looks wrong, the last good copy
   stays in use, every result says so, and the updater tries again after an hour.
 - **Update one source now:** `docker compose exec updater transit-points update --only mta_subway`

@@ -102,6 +102,8 @@ class CalculateBody(Body):
     # The building's other entrances. The first is the pin, or the address.
     more_entrances: list[Pin] = Field([], max_length=MAX_ENTRANCES - 1)
     entrance_confirmed: bool = False
+    # The person compared nearby transit with local transit maps and found nothing missing.
+    coverage_checked: bool = False
 
     @model_validator(mode="after")
     def one_place(self) -> CalculateBody:
@@ -298,6 +300,7 @@ def create_app(
                     pin,
                     body.entrance_confirmed,
                     [(p.lat, p.lon) for p in body.more_entrances],
+                    body.coverage_checked,
                 ):
                     yield json.dumps(item) + "\n"
             except CalculationError as error:

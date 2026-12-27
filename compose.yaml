@@ -5,6 +5,7 @@ name: transit-points
 x-app: &app
   build: .
   image: transit-points-nyc
+  environment: { TERMS_FILE: /deployment/terms.yaml }
   init: true
   restart: unless-stopped
   read_only: true
@@ -20,7 +21,7 @@ services:
   updater:
     <<: *app
     command: [transit-points, schedule]
-    volumes: ["data:/data"]
+    volumes: ["data:/data", "./deployment:/deployment:ro"]
     networks: [updates]
     mem_limit: 4g
     pids_limit: 200
@@ -28,7 +29,7 @@ services:
   app:
     <<: *app
     depends_on: [updater]
-    volumes: ["data:/data:ro"]
+    volumes: ["data:/data:ro", "./deployment:/deployment:ro"]
     networks: [web]
     mem_limit: 3g
     pids_limit: 300

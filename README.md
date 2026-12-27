@@ -8,6 +8,9 @@ It gives version-specific, evidence-supported preliminary transit credit estimat
 and v5, subject to source completeness and project-specific verification. It is not a LEED-validated
 calculation.
 
+**For education and demonstration only. Commercial use is not allowed,** under the project's
+[license](#license). Each agency's own terms also apply to its schedules.
+
 Give it an address and a LEED version (v4, v4.1 or v5). It measures the walk to every nearby stop,
 counts weekday and weekend trips from the published schedules, and shows the points on a page with
 a map, a route table and a PDF report.
@@ -102,7 +105,8 @@ then measured from the closest one, and each route still counts once. `scripts/c
    total for boarding only.
 5. Trips are added up by day. The weekday with the fewest counts. The weekend figure is the average
    of Saturday and Sunday for v4, and the day with the most for v4.1 and v5. A v4 weekend day with no
-   trips is averaged in as zero, and the result says to confirm that with a reviewer.
+   trips is averaged in as zero. The result then also shows what a stricter reading gives, and says to get
+   GBCI's answer in writing if the points differ.
 6. Both the weekday and weekend minimums must be met for a tier. Under v4, one more point is added
    if two or more routes serve the site and none supplies over 60% of its own trips.
 7. LEED leaves the stop and direction for each route to the project team. The defaults claim less
@@ -117,16 +121,24 @@ result says when its trips or score depend on it.
 
 NJ Transit, Westchester Bee-Line and some private buses and ferries are not loaded. A result near a
 place they serve is marked incomplete, on the page and on every page of the PDF. The places are in
-`feeds.yaml`. Elsewhere, a result says "no known gaps". That is not proof of a complete list, so its
-checklist always asks for a check of local transit maps. A result also says whether someone confirmed the pin as a functional entrance, and
+`feeds.yaml`. Every result has one of three states:
+
+| State | Means |
+| --- | --- |
+| `known_missing_service` | A service that is not loaded may run near the site. The result is incomplete |
+| `coverage_not_verified` | Nothing is known to be missing, but nobody has checked |
+| `verified_complete` | A person confirmed that they compared nearby transit with local transit maps. The app cannot check that itself |
+
+A result also says whether someone confirmed the pin as a functional entrance, and
 which walks to check on site.
 
 - **NJ Transit** gives its schedules only to [registered developers](https://developer.njtransit.com/).
 - **Bee-Line** asks users of its schedules to accept
   [the county's terms](https://planning.westchestercountyny.gov/transportation-planning/gfts-developers-transit-api/transit-api-service-terms-of-service).
 
-If you have accepted those terms, add the feed to `feeds.yaml` as described in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+A public file is not permission to use it. [Data terms](docs/data-terms.md) lists what each source
+allows, and how to record an acceptance or turn a feed off. A feed whose terms have not been reviewed, or
+that needs an acceptance nobody has recorded, is neither downloaded nor used.
 
 ## What you can change
 
@@ -135,7 +147,7 @@ If you have accepted those terms, add the feed to `feeds.yaml` as described in
 | `leed_rules.yaml` | Distances, tiers and points for v4, v4.1 and v5 |
 | `settings.yaml` | Choices LEED or the data leave open, each listed on every result |
 | `classifications.yaml` | Services whose LEED type is a judgment, and the other reading of each |
-| `feeds.yaml` | Feed addresses, allowed hosts, size limits, agencies not loaded |
+| `feeds.yaml` | Feed addresses and terms, allowed hosts, size limits, agencies not loaded |
 | `places.yaml` | Street, background map, subway entrance and address search sources, and walking limits |
 
 ## Updating feeds
@@ -165,7 +177,7 @@ No transit or map data is part of this repository. Each copy of the app download
 | Subway, bus and rail schedules | [MTA](https://www.mta.info/developers), stored on your own server | [MTA terms](https://www.mta.info/developers/terms-and-conditions) |
 | NYC Ferry schedules | [NYC Ferry](https://ferry.nyc/developer-tools) | Developer terms on that page |
 | PATH schedules | [Port Authority of New York and New Jersey](https://www.panynj.gov/path/) | No terms found on its download page |
-| Nassau bus schedules | [NICE](https://www.nicebus.com/Passenger-Information/App-showcase) | Downloading means accepting NICE's terms of service |
+| Nassau bus schedules | [NICE](https://www.nicebus.com/Passenger-Information/App-showcase) | [NICE developer agreement](https://www.nicebus.com/NiceBus/media/NiceBus-Images/131030_Legal-Agreements.pdf), accepted by downloading |
 | NY Waterway ferry schedules | [NY Waterway](https://www.nywaterway.com/) | No terms found |
 | Roosevelt Island tram and bus schedules | Roosevelt Island Operating Corporation, through [Trillium](https://trilliumtransit.com/) | No terms found |
 | Staten Island Ferry schedules | NYC DOT | [NYC Open Data terms](https://www.nyc.gov/html/data/terms.html) |
@@ -187,4 +199,6 @@ to report a vulnerability, and [docs/security-review.md](docs/security-review.md
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+[PolyForm Noncommercial License 1.0.0](LICENSE). You may use, change and share the code for any
+noncommercial purpose. It is source-available, not open source, because it does not allow commercial use.
+The code up to commit `079083d` was published under Apache-2.0, and copies of it keep that license.

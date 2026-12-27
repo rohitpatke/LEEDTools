@@ -112,10 +112,18 @@ export type Result = {
     };
   };
   boarding_only: { points: number; weekday_trips: number; weekend_trips: number };
-  choices: { summary: string; lowest: OtherScore; best: OtherScore };
+  choices: { summary: string; every_combination: boolean; lowest: OtherScore; best: OtherScore };
   classifications: { service: string; changes_points: boolean; text: string }[];
+  zero_day: null | {
+    changes_points: boolean;
+    published_points: number;
+    stricter_points: number;
+    text: string;
+  };
+  standing: string;
   completeness: {
-    status: "incomplete" | "no_known_gaps";
+    status: "known_missing_service" | "coverage_not_verified" | "verified_complete";
+    label: string;
     summary: string;
     effect: string | null;
     missing: { name: string; why: string; near: string[] }[];
@@ -142,6 +150,7 @@ export type Result = {
     published?: string | null;
     url?: string | null;
     sha256?: string | null;
+    terms?: { url: string | null; version: string; reviewed: string; summary: string };
   }[];
   result_id: string;
 };
@@ -153,6 +162,7 @@ export type Request = {
   pin?: Point;
   more_entrances?: Point[];
   entrance_confirmed?: true;
+  coverage_checked?: true;
 };
 
 export class Failure extends Error {

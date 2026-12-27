@@ -66,9 +66,9 @@ ul, ol { margin: 0; padding-left: 14pt; }
 </style>
 </head>
 <body>
-<div class="head"><b>Estimate only{% if r.completeness.status == "incomplete" %}, incomplete{% endif %}</b>{{ r.address }} &nbsp;|&nbsp; {{ r.version_label }}{% if not r.site.entrance_confirmed %} &nbsp;|&nbsp; {{ "Entrances" if r.site.entrances|length > 1 else "Entrance" }} not confirmed{% endif %}</div>
+<div class="head"><b>Estimate only{% if r.completeness.status == "known_missing_service" %}, incomplete{% elif r.completeness.status == "coverage_not_verified" %}, coverage not verified{% endif %}</b>{{ r.address }} &nbsp;|&nbsp; {{ r.version_label }}{% if not r.site.entrance_confirmed %} &nbsp;|&nbsp; {{ "Entrances" if r.site.entrances|length > 1 else "Entrance" }} not confirmed{% endif %}</div>
 <div class="foot">
-  <p><span class="pages"></span>Estimate only. Not affiliated with USGBC. Generated {{ generated }}.</p>
+  <p><span class="pages"></span>Estimate only, for education and demonstration. Not for commercial use. Not affiliated with USGBC. Generated {{ generated }}.</p>
   <p>{{ feeds }}</p>
 </div>
 
@@ -98,7 +98,8 @@ ul, ol { margin: 0; padding-left: 14pt; }
 <h2>Score summary</h2>
 <div class="points">{{ score.points }} <small>of {{ plural(score.max_points, "point") }}</small></div>
 <p>{{ r.scope }}</p>
-<div class="{{ "box alert" if r.completeness.status == "incomplete" else "box" }}"><p><b>Data completeness.</b> {{ r.completeness.summary }}{% if r.completeness.effect %} {{ r.completeness.effect }}{% endif %}</p></div>
+<p><b>{{ r.standing }}</b> The checks are listed after the method.</p>
+<div class="{{ "box alert" if r.completeness.status == "known_missing_service" else "box" }}"><p><b>{{ r.completeness.label }}.</b> {{ r.completeness.summary }}{% if r.completeness.effect %} {{ r.completeness.effect }}{% endif %}</p></div>
 {% if r.notice %}<p><b>{{ r.notice.message }}</b> {{ r.notice.next_step }}</p>{% endif %}
 <table class="facts"><tr>
   <td><b>Weekday trips</b><span class="big">{{ "{:,}".format(score.weekday_trips) }}</span><span class="muted">{{ score.weekday }}, the weekday with the fewest</span></td>
@@ -114,6 +115,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
   {% endif %}</td>
 </tr></table>
 {% if score.extra_point %}<p>{{ score.extra_point }}</p>{% endif %}
+{% if r.zero_day %}<div class="{{ "box alert" if r.zero_day.changes_points else "box" }}"><p><b>{{ "Score depends on an interpretation." if r.zero_day.changes_points else "Interpretation, same score." }}</b> {{ r.zero_day.text }}</p></div>{% endif %}
 {% for c in r.classifications %}<div class="{{ "box alert" if c.changes_points else "box" }}"><p><b>{{ "Score depends on a judgment." if c.changes_points else "Judgment, same score." }}</b> {{ c.text }}</p></div>{% endfor %}
 {% if score.table != "main" %}<p>Scored on the table for sites served only by commuter rail or ferry.</p>{% endif %}
 <table class="tiers">
@@ -135,7 +137,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
 <h3>Other stops and directions</h3>
 <p>LEED counts each route once, and the project team picks the stop and direction. {{ r.choices.summary }}</p>
 {% for title, o in [("Highest", r.choices.best), ("Lowest", r.choices.lowest)] if o.changes %}
-<p><b>{{ title }} score found: {{ plural(o.points, "point") }}</b>, with {{ "{:,}".format(o.weekday_trips) }} weekday and {{ "{:,}".format(o.weekend_trips) }} weekend trips{% if o.bonus_points %}, including the extra point for route diversity{% endif %}. The other routes stay as counted, and these change:</p>
+<p><b>{{ title }} score{{ "" if r.choices.every_combination else " the search found" }}: {{ plural(o.points, "point") }}</b>, with {{ "{:,}".format(o.weekday_trips) }} weekday and {{ "{:,}".format(o.weekend_trips) }} weekend trips{% if o.bonus_points %}, including the extra point for route diversity{% endif %}. The other routes stay as counted, and these change:</p>
 <ul>{% for c in o.changes %}<li>{{ c.route }} from {{ c.stop }} toward {{ c.direction }}{% if c.walk_mi is not none %}, {{ c.walk_mi|miles }} walk{% endif %}</li>{% endfor %}</ul>
 {% endfor %}
 </section>
@@ -205,7 +207,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
   <li>Trips are added up for each day, then compared with the minimum for each tier. The weekday and weekend minimums must both be met.</li>
 </ol>
 <h2 style="margin-top: 16pt">Before using this in a LEED submission</h2>
-<p>This is a preliminary estimate, not a verified LEED submission.</p>
+<p>{{ r.standing }}</p>
 <ul class="checklist">{% for c in r.checklist %}<li><b>{{ "Done" if c.done else "To do" }}:</b> {{ c.text }}</li>{% endfor %}</ul>
 <h2 style="margin-top: 16pt">Not evaluated</h2>
 <ul>{% for text in r.not_evaluated %}<li>{{ text }}</li>{% endfor %}</ul>
@@ -228,8 +230,8 @@ ul, ol { margin: 0; padding-left: 14pt; }
   </tbody>
 </table>
 <h3>Files used</h3>
-<p>The SHA-256 code identifies the exact file, so the same data can be found again.</p>
-<ul class="url">{% for d in r.data if d.sha256 %}<li>{{ d.name }}: {{ d.url }}<br>SHA-256 {{ d.sha256 }}</li>{% endfor %}</ul>
+<p>The SHA-256 code identifies the exact file, so the same data can be found again. Each source's terms apply to its data.</p>
+<ul class="url">{% for d in r.data if d.sha256 %}<li>{{ d.name }}: {{ d.url }}<br>SHA-256 {{ d.sha256 }}{% if d.terms is defined %}<br>Terms ({{ d.terms.version }}, read {{ d.terms.reviewed|day }}): {{ d.terms.url or "none" }}. {{ d.terms.summary }}{% endif %}</li>{% endfor %}</ul>
 <p class="muted" style="margin-top: 8pt">Map and walking data © OpenStreetMap contributors, available under the Open Database License, prepared by BBBike. Schedules from the MTA, NYC Ferry, NYC DOT, PATH, NICE, NY Waterway and Roosevelt Island Operating Corporation (through Trillium). Subway entrances from data.ny.gov.</p>
 </section>
 
@@ -240,7 +242,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
 {% for x in r.routes %}
 <div class="schedule">
   <h4>{{ icon(x.mode, 9) }} {{ x.route }} <span class="muted">{{ x.agency }}</span></h4>
-  <p>From {{ x.stop }} toward {{ x.direction }}. Map number {{ keys[(x.lat, x.lon)] }}.</p>
+  <p>From {{ x.stop }} (stop ID {{ x.stop_id }}) toward {{ x.direction }}. Map number {{ keys[(x.lat, x.lon)] }}.</p>
   <table>
     <thead><tr><th scope="col" class="hour">Hour</th>{% for d in x.schedules %}<th scope="col">{{ d.day }}, {{ service_date(x.agency, d.day) }}: {{ plural(d.departures|length, "trip") if d.departures else "no service" }}</th>{% endfor %}</tr></thead>
     <tbody>

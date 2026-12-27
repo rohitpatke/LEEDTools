@@ -1,6 +1,6 @@
 # LEED BD+C: New Construction transit rules, kept out of the code on purpose.
 # Bump rules_version whenever a value changes; it is printed on every result.
-rules_version: "2026.12-3"
+rules_version: "2026.12-4"
 verify_note: "verify against the official USGBC rating system"
 
 # Walking distance limits, in miles, from a functional entry.
@@ -20,7 +20,7 @@ versions:
     label: "LEED v4"
     credit: "LT Access to Quality Transit"
     credit_max_points: 5
-    scope: "This estimates the whole credit, which is worth up to 5 points for New Construction."
+    scope: "Existing scheduled public-transit service estimate under LEED v4 BD+C. The credit is worth up to 5 points for New Construction. Planned stops and temporary reroutes can also count, but are not evaluated."
     requires_paired_service: true
     weekend_basis: average      # Saturday and Sunday are averaged. The choice of day came in v4.1.
     day_note: "The weekday is the one with the fewest trips, and the weekend figure is the average of Saturday and Sunday. This follows USGBC's v4 guidance."

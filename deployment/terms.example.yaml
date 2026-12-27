@@ -1,0 +1,15 @@
+# Copy to terms.yaml, which Git ignores. See docs/data-terms.md.
+
+# Feeds this copy of the app must not download or use, by their name in feeds.yaml.
+turned_off: []
+# turned_off: [nice]
+
+# Terms that whoever runs this copy has accepted, for feeds with "acceptance: operator".
+# version must match the one in feeds.yaml. No included feed needs an entry today.
+accepted: {}
+# accepted:
+#   some_feed:
+#     version: "2026-01"
+#     accepted_on: 2027-01-05
+#     accepted_by: "Name of the person or organization"
+#     permitted_use: "Education and demonstration"

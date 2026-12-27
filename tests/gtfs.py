@@ -8,7 +8,7 @@ import zipfile
 from datetime import date
 from pathlib import Path
 
-from transit_points.config import Feed, load_feeds, load_rules, load_settings
+from transit_points.config import Feed, Terms, load_feeds, load_rules, load_settings
 from transit_points.counter import NearbyStop, Result, count
 from transit_points.ingest import Ingested, ingest
 from transit_points.safe_zip import extract
@@ -18,6 +18,14 @@ MONDAY = date(2026, 5, 4)
 FEED = Feed(
     agency="Test Transit",
     url="https://example.test/gtfs.zip",
+    terms=Terms(
+        url=None,
+        version="none found",
+        reviewed=date(2026, 5, 1),
+        acceptance="none_found",
+        commercial_use="not_stated",
+        summary="Made up.",
+    ),
     route_types={"1": "subway", "2": "commuter_rail", "3": "bus", "4": "ferry"},
     express_variants={"6X": "6"},
     sbs_suffix="+",

@@ -27,12 +27,14 @@ Tests use a made-up city, so they need no downloads. Add a test for each change 
   must keep its tests at one below, equal and one above.
 - **Golden answers:** never change a number in `tests/golden/` to make a test pass. Work it out again
   by hand first.
-- **A new agency:** add its feed and host to `feeds.yaml` and remove it from `not_loaded`. Use only
-  official feeds whose terms allow this use. Then run `scripts/cross_check.py`, which recounts
+- **A new agency:** read its terms first. Then add its feed, host and `terms` entry to `feeds.yaml`, and
+  remove it from `not_loaded`. Use only official feeds whose terms allow noncommercial use. If someone
+  has to accept the terms, set `acceptance: operator`. See [Data terms](docs/data-terms.md). Then run `scripts/cross_check.py`, which recounts
   trips with separate code.
 - **Icons:** `modes.json` serves both the page and the PDF. Draw your own. No agency or LEED logos,
   and no agency maps.
 - **The page:** keep it usable with only a keyboard, at 320 pixels wide, and in both themes. Color
   must never be the only signal.
 
-Contributions are licensed under Apache-2.0, like the rest of the project.
+Contributions are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE), like the rest of
+the project.

@@ -250,6 +250,23 @@ test("a second entrance can be added, moved, used and removed", async ({ page })
   await expect(rows).toHaveCount(2);
 });
 
+test("saying that nearby transit was checked reaches the results", async ({ page }) => {
+  await results(page);
+  const box = page.getByRole("checkbox", { name: /compared nearby transit/ });
+  await expect(page.getByText("To do: Nearby transit compared")).toBeVisible();
+  await expect(page.getByText(/not LEED-verified/).first()).toBeVisible();
+  await box.check();
+  await expect(page.getByText("Out of date.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Recalculate with this answer" }).click();
+  await expect(score(page)).toBeFocused();
+  await expect(page.getByText("Done: Nearby transit compared")).toBeVisible();
+  // A known missing service still makes the result incomplete.
+  await expect(page.getByText("Known missing service.")).toBeVisible();
+  // The answer was for this place, so moving the pin takes it back.
+  await page.getByRole("button", { name: "East" }).click();
+  await expect(box).not.toBeChecked();
+});
+
 test("LEED v4 shows the weekend average and the share of each route", async ({ page }) => {
   await fill(page, "10 TEST STREET", "LEED v4");
   await calculate(page).click();

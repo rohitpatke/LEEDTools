@@ -20,25 +20,43 @@ allowed_hosts:
   data.trilliumtransit.com: [https]     # Trillium publishes the feed for Roosevelt Island
 
 # route_types maps GTFS route_type to a mode. Types not listed are excluded.
-# near lists where an agency runs in the city. If its feed is ever missing, results inside
-# those circles are marked incomplete. A feed without it is assumed to matter everywhere.
+# near and inside say where an agency runs in the city. If its feed is ever missing, results in
+# those places are marked incomplete. A feed with neither is assumed to matter everywhere.
+#
+# terms records what each source allows. A feed is downloaded and used only if its terms
+# have been reviewed. commercial_use is for information, because this project is noncommercial.
+# acceptance is one of:
+#   by_download  the source says that using the data means accepting its terms
+#   operator     whoever runs the app must accept first, and record it in deployment/terms.yaml
+#   none_found   the source publishes no terms that could be found
+# When a source changes its terms, change version, and any recorded acceptance has to be renewed.
 feeds:
   mta_subway:
     agency: "MTA Subway and Staten Island Railway"
     url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip"
+    terms: &mta_terms
+      url: "https://www.mta.info/developers/terms-and-conditions"
+      version: "no date given"
+      reviewed: 2026-12-27
+      acceptance: by_download
+      commercial_use: not_restricted
+      summary: "Host the data on your own server. Do not say that it is accurate, complete or timely, or that the MTA licenses the app."
     route_types: {"1": subway, "2": rapid_rail}
     express_variants: {"6X": "6", "7X": "7", "FX": "F"}
   lirr:
     agency: "Long Island Rail Road"
     url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfslirr.zip"
+    terms: *mta_terms
     route_types: {"2": commuter_rail}
   mnr:
     agency: "Metro-North Railroad"
     url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfsmnr.zip"
+    terms: *mta_terms
     route_types: {"2": commuter_rail}
   bus_bronx: &nyct_bus
     agency: "MTA Bus, Bronx"
     url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_bx.zip"
+    terms: *mta_terms
     route_types: {"3": bus}      # 711 = temporary subway shuttle buses, excluded
     sbs_suffix: "+"
   bus_brooklyn:
@@ -64,16 +82,37 @@ feeds:
   nyc_ferry:
     agency: "NYC Ferry"
     url: "https://nycferry.connexionz.net/rtt/public/resource/gtfs.zip"
+    terms:
+      url: "https://ferry.nyc/developer-tools"
+      version: "no date given"
+      reviewed: 2026-12-27
+      acceptance: by_download
+      commercial_use: not_stated
+      summary: "A revocable right to use the data to design, test and support products. NYC Ferry keeps all rights in it."
     route_types: {"4": ferry}    # 3 = connecting shuttle buses in the Rockaways, excluded
     note: "The free Rockaway shuttle buses that connect to the ferry are not counted."
   si_ferry:
     agency: "Staten Island Ferry"
     url: "https://www.nyc.gov/html/dot/downloads/misc/siferry-gtfs.zip"
+    terms:
+      url: "https://www.nyc.gov/html/data/terms.html"
+      version: "no date given"
+      reviewed: 2026-12-27
+      acceptance: by_download
+      commercial_use: not_stated
+      summary: "Using the data means accepting the NYC.gov terms of use. The city does not promise that it is complete or accurate."
     route_types: {"4": ferry}
 
   path:
     agency: "PATH"
     url: "https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip"
+    terms:
+      url: null
+      version: "none found"
+      reviewed: 2026-12-27
+      acceptance: none_found
+      commercial_use: not_stated
+      summary: "No terms were found where the Port Authority publishes the file. That is not the same as permission, so ask before any other use."
     route_types: {"1": subway}
     merge_same_name_stops: true  # the feed lists each platform as its own stop
     walks_need_checking: true
@@ -87,10 +126,35 @@ feeds:
   nice:
     agency: "Nassau Inter-County Express (NICE)"
     url: "https://www.nicebus.com/NICE/media/nicebus-gtfs/NICE_GTFS.zip"
+    terms:
+      url: "https://www.nicebus.com/NiceBus/media/NiceBus-Images/131030_Legal-Agreements.pdf"
+      version: "file 131030, no date in the text"
+      reviewed: 2026-12-27
+      acceptance: by_download
+      commercial_use: restricted
+      summary: "NICE's trademarks and copyrighted materials may not be used commercially or altered. NICE owns the data, and can change or revoke the agreement at any time."
     route_types: {"3": bus}
+    inside:                    # around its stops in the city, 0.35 miles wider, simplified
+      - name: "Jamaica and eastern Queens"
+        outline: [[40.670, -73.737], [40.676, -73.766], [40.698, -73.807], [40.703, -73.809],
+          [40.714, -73.798], [40.738, -73.739], [40.744, -73.698], [40.737, -73.694],
+          [40.673, -73.731]]
+      - name: "Flushing and northeastern Queens"
+        outline: [[40.752, -73.827], [40.760, -73.836], [40.766, -73.827], [40.775, -73.736],
+          [40.772, -73.729], [40.764, -73.734], [40.757, -73.757], [40.753, -73.783]]
+      - name: "Far Rockaway"
+        outline: [[40.590, -73.751], [40.595, -73.760], [40.602, -73.760], [40.608, -73.758],
+          [40.614, -73.746], [40.611, -73.741], [40.596, -73.737], [40.592, -73.741]]
   ny_waterway:
     agency: "NY Waterway"
     url: "https://nywaterway.connexionz.net/rtt/public/resource/gtfs.zip"
+    terms:
+      url: null
+      version: "none found"
+      reviewed: 2026-12-27
+      acceptance: none_found
+      commercial_use: not_stated
+      summary: "No terms were found where NY Waterway publishes the file. That is not the same as permission, so ask before any other use."
     route_types: {"4": ferry}
     near:
       - {place: "Midtown, West 39th Street", lat: 40.7606, lon: -74.0039, miles: 0.5}
@@ -99,6 +163,13 @@ feeds:
   roosevelt_island:
     agency: "Roosevelt Island Operating Corporation"
     url: "https://data.trilliumtransit.com/gtfs/rooseveltisland-ny-us/rooseveltisland-ny-us.zip"
+    terms:
+      url: null
+      version: "none found"
+      reviewed: 2026-12-27
+      acceptance: none_found
+      commercial_use: not_stated
+      summary: "No terms were found where Trillium publishes the file. That is not the same as permission, so ask before any other use."
     route_types: {"0": aerial_tram, "3": bus}
     near:
       - {place: "Roosevelt Island", lat: 40.7620, lon: -73.9500, miles: 1.0}
@@ -110,6 +181,13 @@ feeds:
 not_loaded:
   - name: "NJ Transit bus and rail"
     why: "NJ Transit gives its schedules only to registered developers"
+    terms:
+      url: "https://developer.njtransit.com/terms/"
+      version: "no date given"
+      reviewed: 2026-12-27
+      acceptance: operator
+      commercial_use: restricted
+      summary: "Needs a registered developer account. The data is not to be relied on for commercial purposes. At most 100,000 requests a day, and an app may not send its users to NJ Transit servers."
     near:
       - {place: "Penn Station", lat: 40.7503, lon: -73.9929, miles: 0.6}
       - {place: "the Port Authority Bus Terminal", lat: 40.7566, lon: -73.9912, miles: 0.35}
@@ -117,9 +195,16 @@ not_loaded:
       - {place: "the Church Street buses in Lower Manhattan", lat: 40.7140, lon: -74.0085, miles: 0.5}
   - name: "Westchester Bee-Line buses"
     why: "using the schedules means accepting the county's legal terms"
+    terms:
+      url: "https://planning.westchestercountyny.gov/transportation-planning/gfts-developers-transit-api/transit-api-service-terms-of-service"
+      version: "no date given"
+      reviewed: 2026-12-27
+      acceptance: operator
+      commercial_use: not_stated
+      summary: "The data may be used only to promote the Bee-Line and help the public use it. Ask the county whether a LEED estimate fits before accepting."
     inside:                     # Bronx County from OpenStreetMap, simplified
-      name: "the Bronx"
-      outline: [
+      - name: "the Bronx"
+        outline: [
         [40.882, -73.9339], [40.8757, -73.9178], [40.8792, -73.9112], [40.876, -73.9068],
         [40.866, -73.9113], [40.8474, -73.9271], [40.8356, -73.9332], [40.8085, -73.9324],
         [40.8024, -73.9277], [40.7903, -73.8904], [40.7857, -73.8796], [40.7903,

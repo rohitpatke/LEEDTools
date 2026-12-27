@@ -36,6 +36,8 @@ type Props = {
   onEntrances: (first: Point | null, others: Point[]) => void;
   confirmed: boolean;
   onConfirm: (confirmed: boolean) => void;
+  checked: boolean;
+  onCheck: (checked: boolean) => void;
   onRecalculate: (() => void) | null;
   heading: RefObject<HTMLHeadingElement | null>;
 };
@@ -49,8 +51,7 @@ export function Results(props: Props) {
         {stale && (
           <div className="stale-note">
             <p role="status">
-              <strong>Out of date.</strong> The address, version, pin or entrance changed after
-              these results.
+              <strong>Out of date.</strong> Something you entered changed after these results.
             </p>
             {onRecalculate && (
               <button
@@ -86,7 +87,14 @@ export function Results(props: Props) {
           />
         </Suspense>
       </section>
-      <Routes result={result} />
+      <Routes result={result}>
+        <CoverageCheck
+          result={result}
+          checked={props.checked}
+          onCheck={props.onCheck}
+          onRecalculate={stale ? onRecalculate : null}
+        />
+      </Routes>
       <Assumptions result={result} />
       <Schedules result={result} />
       <Download resultId={result.result_id} stale={stale} />
@@ -226,9 +234,12 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
           `, measured from ${result.site.entrances.length} entrances`}
         . <strong>Estimate only.</strong> {result.scope}
       </p>
-      <div className={result.completeness.status === "incomplete" ? "problem" : "note"}>
+      <p>
+        <strong>{result.standing}</strong> The Assumptions section lists them.
+      </p>
+      <div className={result.completeness.status === "known_missing_service" ? "problem" : "note"}>
         <p>
-          <strong>Data completeness.</strong> {result.completeness.summary}
+          <strong>{result.completeness.label}.</strong> {result.completeness.summary}
         </p>
         {result.completeness.effect && <p>{result.completeness.effect}</p>}
       </div>
@@ -271,6 +282,18 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
         </div>
       </dl>
       {score.extra_point && <p>{score.extra_point}</p>}
+      {result.zero_day && (
+        <div className={result.zero_day.changes_points ? "problem" : "note"}>
+          <p>
+            <strong>
+              {result.zero_day.changes_points
+                ? "Score depends on an interpretation."
+                : "Interpretation, same score."}
+            </strong>{" "}
+            {result.zero_day.text}
+          </p>
+        </div>
+      )}
       <Choices result={result} />
       {result.classifications.map((c) => (
         <div key={c.service} className={c.changes_points ? "problem" : "note"}>
@@ -327,7 +350,7 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
 
 /** What other stops and directions would give, since LEED leaves the pick to the project team. */
 function Choices({ result }: { result: Result }) {
-  const { summary, lowest, best } = result.choices;
+  const { summary, every_combination, lowest, best } = result.choices;
   const others = [
     { title: "Highest", ...best },
     { title: "Lowest", ...lowest },
@@ -340,7 +363,8 @@ function Choices({ result }: { result: Result }) {
       {others.map((o) => (
         <details key={o.title}>
           <summary>
-            {o.title} score found: {plural(o.points, "point")}
+            {o.title} score{every_combination ? "" : " the search found"}:{" "}
+            {plural(o.points, "point")}
           </summary>
           <p>
             {count(o.weekday_trips)} weekday and {count(o.weekend_trips)} weekend trips
@@ -394,7 +418,39 @@ function Head({ names }: { names: string[] }) {
   );
 }
 
-function Routes({ result }: { result: Result }) {
+/** Only a person can say that the list of services is complete. */
+function CoverageCheck({
+  result,
+  checked,
+  onCheck,
+  onRecalculate,
+}: Pick<Props, "result" | "checked" | "onCheck" | "onRecalculate">) {
+  const missing = result.completeness.status === "known_missing_service";
+  return (
+    <fieldset className="move-pin">
+      <legend>Check that no service is missing</legend>
+      <p className="hint">
+        Compare the counted and not counted stops above with the transit maps and signs around the
+        site. {missing && "This result stays incomplete, because a known service is not loaded."}
+      </p>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(event) => onCheck(event.target.checked)}
+        />
+        I compared nearby transit with local transit maps, and found nothing else missing
+      </label>
+      {onRecalculate && (
+        <button type="button" className="primary" onClick={onRecalculate}>
+          Recalculate with this answer
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
+function Routes({ result, children }: { result: Result; children: React.ReactNode }) {
   const { routes, excluded, score } = result;
   const weekday = `${score.weekday} trips`;
   const weekend = `${score.weekend_label} trips`;
@@ -464,6 +520,7 @@ function Routes({ result }: { result: Result }) {
       )}
       {routes.length > 0 && <Ledger routes={routes} />}
       {excluded.length > 0 && <ExcludedStops excluded={excluded} />}
+      {children}
     </section>
   );
 }
@@ -597,7 +654,7 @@ function Assumptions({ result }: { result: Result }) {
         </>
       )}
       <h3>Before using this in a LEED submission</h3>
-      <p>This is a preliminary estimate, not a verified LEED submission.</p>
+      <p>{result.standing}</p>
       <ul>
         {result.checklist.map(({ done, text }) => (
           <li key={text}>
@@ -646,8 +703,11 @@ function Assumptions({ result }: { result: Result }) {
         </tbody>
       </table>
       <details>
-        <summary>Schedule files used</summary>
-        <p>The SHA-256 code identifies the exact file, so the same data can be found again.</p>
+        <summary>Schedule files used, and their terms</summary>
+        <p>
+          The SHA-256 code identifies the exact file, so the same data can be found again. Each
+          source's terms apply to its data.
+        </p>
         <ul className="files">
           {result.data
             .filter((d) => d.sha256)
@@ -656,6 +716,13 @@ function Assumptions({ result }: { result: Result }) {
                 {d.name}: {d.url}
                 <br />
                 SHA-256 {d.sha256}
+                {d.terms && (
+                  <>
+                    <br />
+                    {d.terms.url ? <a href={d.terms.url}>Terms</a> : "Terms"} ({d.terms.version},
+                    read {day(d.terms.reviewed)}): {d.terms.summary}
+                  </>
+                )}
               </li>
             ))}
         </ul>

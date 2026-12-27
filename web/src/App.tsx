@@ -34,6 +34,7 @@ export function App() {
   const [pin, setPin] = useState<Point | null>(null);
   const [more, setMore] = useState<Point[]>([]);
   const [confirmed, setConfirmed] = useState(false);
+  const [checked, setChecked] = useState(false);
   const [step, setStep] = useState<Step | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [done, setDone] = useState<{ request: Request; result: Result } | null>(null);
@@ -57,6 +58,7 @@ export function App() {
           ...(pin ? { pin } : {}),
           ...(more.length ? { more_entrances: more } : {}),
           ...(confirmed ? { entrance_confirmed: true as const } : {}),
+          ...(checked ? { coverage_checked: true as const } : {}),
         }
       : null;
   const stale = done !== null && !same(done.request, request);
@@ -87,11 +89,12 @@ export function App() {
     }
   }
 
-  /** A confirmation is only good for the entrances it was given for. */
+  /** What a person confirmed is only good for the entrances it was given for. */
   function moveEntrances(first: Point | null, others: Point[]) {
     setPin(first);
     setMore(others);
     setConfirmed(false);
+    setChecked(false);
   }
 
   function submit(event: FormEvent) {
@@ -120,7 +123,10 @@ export function App() {
         <div>
           <h1>NYC Transit Points Estimator</h1>
           <p>Estimates LEED BD+C New Construction transit points for a New York City address.</p>
-          <p className="affiliation">Not affiliated with USGBC. Estimate only.</p>
+          <p className="affiliation">
+            For education and demonstration only, not for commercial use. Not affiliated with USGBC.
+            Estimate only.
+          </p>
         </div>
         <button type="button" className="quiet" onClick={toggleTheme}>
           Use {theme === "dark" ? "light" : "dark"} theme
@@ -227,6 +233,8 @@ export function App() {
             onEntrances={moveEntrances}
             confirmed={confirmed}
             onConfirm={setConfirmed}
+            checked={checked}
+            onCheck={setChecked}
             onRecalculate={request ? () => run(request) : null}
             heading={scoreHeading}
           />
@@ -243,8 +251,10 @@ export function App() {
         </p>
         <p>
           Your address goes to NYC GeoSearch to find it on the map and is not saved in our logs. No
-          accounts, cookies or tracking. Free software under the Apache 2.0 license:{" "}
-          <a href="https://github.com/rohitpatke/LEEDTools">source code</a>.
+          accounts, cookies or tracking. The{" "}
+          <a href="https://github.com/rohitpatke/LEEDTools">source code</a> is available for
+          noncommercial use under the PolyForm Noncommercial License 1.0.0. Each schedule also has
+          its own terms, listed with the results.
         </p>
       </footer>
     </>

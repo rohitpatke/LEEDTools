@@ -253,6 +253,7 @@ class Calculator:
         pin: Point | None = None,
         entrance_confirmed: bool = False,
         more_entrances: Sequence[Point] = (),
+        coverage_checked: bool = False,
     ) -> Iterator[dict]:
         """Yields {"step": ...} as each step starts, then {"result": ...}."""
         yield {"step": "locating"}
@@ -283,6 +284,7 @@ class Calculator:
 
             result = counted()
             boarding = counted(count_requires_boarding=True)
+            stricter = counted(average_weekend_needs_both_days=True)
             classifications = [
                 note
                 for c in self.classifications
@@ -299,6 +301,15 @@ class Calculator:
             report = self.report(
                 result, place, entrances, pin is not None, entrance_confirmed, reached, data
             )
+            report["completeness"] = evidence.completeness(
+                entrances,
+                self.feeds,
+                data.folders,
+                self.feed_store.refused(),
+                coverage_checked,
+                result,
+                self.rules.versions[version],
+            )
             report["boarding_only"] = {
                 "points": boarding.score.points,
                 "weekday_trips": boarding.score.weekday,
@@ -306,7 +317,9 @@ class Calculator:
             }
             report["choices"] = evidence.score_choices(result, choices)
             report["classifications"] = classifications
+            report["zero_day"] = evidence.zero_day(result, stricter)
             report["checklist"] = evidence.checklist(report, self.rules)
+            report["standing"] = evidence.standing(report["checklist"])
         report["result_id"] = self.results.add(report)
         yield {"result": report}
 
@@ -424,9 +437,6 @@ class Calculator:
                 "extra_point": evidence.extra_point(score, rule, self.settings),
                 "next_tier": asdict(score.next_tier) if score.next_tier else None,
             },
-            "completeness": evidence.completeness(
-                entrances, self.feeds, data.folders, result, rule
-            ),
             "trips_by_day": by_name(result.totals_by_day),
             "distance_limits_mi": self.rules.distance_limits_mi,
             "areas": self.areas(data, entrances),
@@ -501,7 +511,7 @@ class Calculator:
         ]
 
     def _feed_dates(self, feed_id: str) -> dict:
-        meta = self.feed_store.meta(feed_id)
+        meta, terms = self.feed_store.meta(feed_id), self.feeds.feeds[feed_id].terms
         return {
             "name": meta["agency"],
             "downloaded": meta["downloaded_at"][:10],
@@ -510,6 +520,12 @@ class Calculator:
             "published": meta["published"],
             "url": meta["url"],
             "sha256": meta["sha256"],
+            "terms": {
+                "url": terms.url,
+                "version": terms.version,
+                "reviewed": terms.reviewed.isoformat(),
+                "summary": terms.summary,
+            },
         }
 
     def _place_dates(self) -> list[dict]:

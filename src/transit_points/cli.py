@@ -13,7 +13,7 @@ from pathlib import Path
 
 import duckdb
 
-from .config import load_feeds, load_places, load_rules, load_settings
+from .config import Terms, load_feeds, load_places, load_rules, load_settings
 from .counter import DAYS, NearbyStop, Result, count
 from .places import PlaceStore
 from .schedule import run_forever
@@ -121,6 +121,15 @@ def print_result(result: Result, store: Store, provisional: bool, times: bool) -
         )
 
 
+def print_terms(terms: Terms) -> None:
+    print(f"    {terms.summary}")
+    print(
+        f"    Commercial use: {terms.commercial_use.replace('_', ' ')}. "
+        f"Reviewed: {terms.reviewed or 'never'}. Version: {terms.version}."
+    )
+    print(f"    {terms.url or 'No terms page'}")
+
+
 def parse_point(text: str) -> tuple[float, float]:
     try:
         lat, lon = (float(part) for part in text.split(","))
@@ -151,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands.add_parser("schedule", help="keep everything up to date until stopped")
     commands.add_parser("status", help="show what is loaded")
+    commands.add_parser("terms", help="show the terms of each feed, and whether it may be used")
     counting = commands.add_parser("count", help="count trips and score them")
     counting.add_argument("--version", required=True, choices=list(load_rules().versions))
     where = counting.add_mutually_exclusive_group(required=True)
@@ -192,6 +202,8 @@ def main(argv: list[str] | None = None) -> int:
             if attempt["ok"]:
                 detail = f", week of {meta['week_start']}" if "week_start" in meta else ""
                 print(f"{name}: ok{detail}", flush=True)
+            elif attempt.get("refused"):
+                print(f"{name}: skipped, {attempt['error']}.", flush=True)
             else:
                 failed += 1
                 kept = f" Keeping the copy from {meta['downloaded_at'][:10]}." if meta else ""
@@ -200,6 +212,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "schedule":
         run_forever(args.data, feeds)
+
+    if args.command == "terms":
+        refused = store.refused()
+        for feed_id, feed in feeds.feeds.items():
+            print(f"{feed_id}: {'OFF, ' + refused[feed_id] if feed_id in refused else 'in use'}")
+            print_terms(feed.terms)
+        for other in feeds.not_loaded:
+            print(f"{other.name}: not loaded, {other.why}")
+            if other.terms:
+                print_terms(other.terms)
+        return 0
 
     if args.command == "status":
         for feed_id in feeds.feeds:
