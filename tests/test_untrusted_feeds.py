@@ -48,6 +48,13 @@ def test_unknown_files_are_not_unpacked(tmp_path):
     assert [p.name for p in out.iterdir()] == ["stops.txt"]
 
 
+def test_files_inside_one_folder_are_found(tmp_path):
+    source = make_zip(tmp_path / "z.zip", ("feed-1/stops.txt", "x"), ("feed-1/a/trips.txt", "x"))
+    out = tmp_path / "out"
+    out.mkdir()
+    assert extract(source, out, 100, 100) == {"stops.txt"}
+
+
 @pytest.mark.parametrize(("per_file", "total"), [(999, 10_000), (10_000, 1_999)])
 def test_zip_bomb_is_stopped(tmp_path, per_file, total):
     source = make_zip(tmp_path / "z.zip", ("stops.txt", "0" * 1000), ("trips.txt", "0" * 1000))

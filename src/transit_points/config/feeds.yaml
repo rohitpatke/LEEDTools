@@ -13,8 +13,7 @@ limits:
 allowed_hosts:
   rrgtfsfeeds.s3.amazonaws.com: [https]
   www.nyc.gov: [https]
-  # NYC Ferry publishes its feed over plain HTTP only.
-  nycferry.connexionz.net: [http, https]
+  nycferry.connexionz.net: [https]
 
 # route_types maps GTFS route_type to a mode. Types not listed are excluded.
 feeds:
@@ -58,8 +57,9 @@ feeds:
     url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_busco.zip"
   nyc_ferry:
     agency: "NYC Ferry"
-    url: "http://nycferry.connexionz.net/rtt/public/resource/gtfs.zip"
-    route_types: {"4": ferry}
+    url: "https://nycferry.connexionz.net/rtt/public/resource/gtfs.zip"
+    route_types: {"4": ferry}    # 3 = connecting shuttle buses in the Rockaways, excluded
+    note: "The free Rockaway shuttle buses that connect to the ferry are not counted."
   si_ferry:
     agency: "Staten Island Ferry"
     url: "https://www.nyc.gov/html/dot/downloads/misc/siferry-gtfs.zip"

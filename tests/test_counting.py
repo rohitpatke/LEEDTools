@@ -154,6 +154,32 @@ def test_v4_terminal_counts_as_two_way(tmp_path):
     assert (route.direction_id, route.by_day[0]) == ("0", 1)
 
 
+def test_missing_directions_come_from_the_two_ends_of_the_line(tmp_path):
+    b = Builder()
+    b.trip("F", "WK", [("A", "08:00:00"), ("B", "08:25:00")], "", kind="4")
+    b.trip("F", "WK", [("A", "10:00:00"), ("B", "10:25:00")], "", kind="4")
+    b.trip("F", "WK", [("B", "09:00:00"), ("A", "09:25:00")], "", kind="4")
+    route = only(b.count(tmp_path, "A", version="v4"))
+    assert route.by_day[0] == 2
+
+
+def test_missing_directions_ignore_trips_that_never_run(tmp_path):
+    """NYC DOT lists St. George to St. George trips under a service with no dates."""
+    b = Builder(WEEK | {"SPARE": "0000000"})
+    b.trip("F", "WK", [("A", "08:00:00"), ("B", "08:25:00")], "", kind="4")
+    b.trip("F", "WK", [("B", "09:00:00"), ("A", "09:25:00")], "", kind="4")
+    b.trip("F", "SPARE", [("A", "10:00:00"), ("A", "10:50:00")], "", kind="4")
+    assert only(b.count(tmp_path, "A", version="v4")).by_day[0] == 1
+
+
+def test_unclear_missing_directions_stay_one_direction(tmp_path):
+    b = Builder()
+    b.trip("F", "WK", [("A", "08:00:00"), ("B", "08:25:00")], "")
+    b.trip("F", "WK", [("B", "09:00:00"), ("A", "09:25:00"), ("C", "09:30:00")], "")
+    assert b.count(tmp_path / "v4", "A", "B", version="v4").routes == []
+    assert "no clear direction" in b.ingest(tmp_path / "again")[1].warnings[0]
+
+
 # What is a trip
 
 

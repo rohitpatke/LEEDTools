@@ -21,8 +21,9 @@ DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sun
 
 
 def rows(archive, name):
-    if name in archive.namelist():
-        yield from csv.DictReader(io.TextIOWrapper(archive.open(name), "utf-8-sig"))
+    for path in archive.namelist():
+        if path.rsplit("/", 1)[-1] == name:
+            yield from csv.DictReader(io.TextIOWrapper(archive.open(path), "utf-8-sig"))
 
 
 def main(zip_path, feed_id, samples=40):
@@ -38,8 +39,13 @@ def main(zip_path, feed_id, samples=40):
     parent = {
         s["stop_id"]: s.get("parent_station") or s["stop_id"] for s in rows(archive, "stops.txt")
     }
-    chosen = set(random.Random(1).sample(sorted(set(parent.values())), samples))  # noqa: S311
+    chosen = set(
+        random.Random(1).sample(  # noqa: S311
+            sorted(set(parent.values())), min(samples, len(set(parent.values())))
+        )
+    )  # noqa: S311
 
+    states_direction = all(t.get("direction_id") for t in trips.values())
     calendar = list(rows(archive, "calendar.txt"))
     changes = {
         (c["service_id"], c["date"]): c["exception_type"]
@@ -87,16 +93,17 @@ def main(zip_path, feed_id, samples=40):
         tuple(r[:4]): r[4]
         for r in duckdb.connect()
         .execute(
-            """SELECT route_id, direction_id, station_id, dow, count(*) FROM read_parquet(?)
+            """SELECT route_id, CASE WHEN ? THEN direction_id ELSE '' END AS direction,
+                      station_id, dow, count(*) FROM read_parquet(?)
            WHERE boardable AND station_id IN (SELECT unnest(?::VARCHAR[])) GROUP BY ALL""",
-            [str(folder / "departures.parquet"), sorted(chosen)],
+            [states_direction, str(folder / "departures.parquet"), sorted(chosen)],
         )
         .fetchall()
     }
     same = dict(expected) == actual
     print(
         f"{feed_id}: {len(expected)} counts, {sum(expected.values())} departures at "
-        f"{samples} stops: {'MATCH' if same else 'DIFFERENT'}"
+        f"{len(chosen)} stops: {'MATCH' if same else 'DIFFERENT'}"
     )
     return 0 if same else 1
 

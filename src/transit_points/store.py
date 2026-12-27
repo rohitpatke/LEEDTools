@@ -24,7 +24,7 @@ from .safe_zip import UnsafeZip, extract
 from .weeks import NoRepresentativeWeek
 
 # Raise this when the Parquet layout or the week choice changes, to force a rebuild.
-FORMAT = 1
+FORMAT = 3
 VERSION_NAME = re.compile(r"[0-9a-f]{12}-f\d+-\d{8}")
 Fetch = Callable[[Feed, Path], Download]
 
@@ -81,6 +81,8 @@ class Store:
             if date.fromisoformat(meta["coverage_end"]) < today:
                 notes.append(f"{feed.agency}: this schedule ended on {meta['coverage_end']}.")
             notes += [f"{feed.agency}: {w}" for w in meta["warnings"]]
+            if feed.note:
+                notes.append(f"{feed.agency}: {feed.note}")
         return notes
 
     def update(self, feed_id: str, reference: date, fetch: Fetch | None = None) -> dict:

@@ -77,6 +77,7 @@ class Feed(Strict):
     route_types: dict[str, str]
     express_variants: dict[str, str] = {}
     sbs_suffix: str | None = None
+    note: str | None = None
 
 
 class Feeds(Strict):

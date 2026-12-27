@@ -1,4 +1,4 @@
-"""Unpacks an untrusted GTFS zip: only known file names, only at the top level, size capped."""
+"""Unpacks an untrusted GTFS zip: known file names only, size capped."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ class UnsafeZip(Exception):
 def extract(source: Path, target: Path, max_file_bytes: int, max_total_bytes: int) -> set[str]:
     """Extract the known GTFS files into target and return their names.
 
+    The files may sit at the top level or together inside one folder, as NYC DOT ships them.
     Sizes are counted while unpacking, because the sizes a zip declares can lie.
     """
     found: set[str] = set()
@@ -37,10 +38,14 @@ def extract(source: Path, target: Path, max_file_bytes: int, max_total_bytes: in
             members = archive.infolist()
             if len(members) > MAX_MEMBERS:
                 raise UnsafeZip("too many files in the zip")
+            tops = {m.filename.split("/")[0] for m in members}
+            wrapped = len(tops) == 1 and all("/" in m.filename for m in members)
+            folder = f"{tops.pop()}/" if wrapped else ""
             for member in members:
                 name = member.filename
                 if name.startswith(("/", "\\")) or ".." in name.replace("\\", "/").split("/"):
                     raise UnsafeZip(f"unsafe path in the zip: {name!r}")
+                name = name.removeprefix(folder)
                 if name not in WANTED:
                     continue
                 if name in found:

@@ -180,8 +180,46 @@ def _check(con: duckdb.DuckDBPyConnection, present: set[str]) -> list[str]:
     warnings = []
     if untimed := _count(con, "SELECT count(*) FROM stop_times WHERE departure_time IS NULL"):
         warnings.append(f"{untimed} stop times have no departure time and are not counted.")
-    if no_direction := _count(con, "SELECT count(*) FROM trips WHERE direction_id IS NULL"):
-        warnings.append(f"{no_direction} trips have no direction and are treated as one direction.")
+    return warnings
+
+
+def _infer_directions(con: duckdb.DuckDBPyConnection) -> list[str]:
+    """Fill in direction_id where a feed leaves it out, if the endpoints make it certain.
+
+    Only trips that run in the representative week matter. When every such trip on a route runs between the same two stations, A to B and B to A are the
+    two directions. Anything less clear stays unknown and is treated as a single direction.
+    """
+    missing = """SELECT count(*) FROM trips WHERE direction_id IS NULL
+        AND service_id IN (SELECT service_id FROM service_days)"""
+    before = _count(con, missing)
+    if not before:
+        return []
+    con.execute("""
+        CREATE TABLE ends AS
+        SELECT t.route_id, t.trip_id,
+               arg_min(coalesce(s.parent_station, s.stop_id), st.stop_sequence::INT) AS first_id,
+               arg_max(coalesce(s.parent_station, s.stop_id), st.stop_sequence::INT) AS last_id
+        FROM trips AS t JOIN stop_times AS st ON st.trip_id = t.trip_id
+        JOIN stops AS s ON s.stop_id = st.stop_id
+        WHERE t.direction_id IS NULL
+          AND t.service_id IN (SELECT service_id FROM service_days) GROUP BY t.route_id, t.trip_id""")
+    con.execute("""
+        UPDATE trips SET direction_id = CASE WHEN e.first_id < e.last_id THEN '0' ELSE '1' END
+        FROM ends AS e
+        WHERE e.trip_id = trips.trip_id AND e.route_id IN (
+            SELECT route_id FROM ends GROUP BY route_id
+            HAVING count(DISTINCT least(first_id, last_id)) = 1
+               AND count(DISTINCT greatest(first_id, last_id)) = 1
+               AND bool_and(first_id <> last_id))""")
+    after = _count(con, missing)
+    warnings = []
+    if before > after:
+        warnings.append(
+            "This feed does not state trip directions, so they come from each trip's first and "
+            "last stop."
+        )
+    if after:
+        warnings.append(f"{after} trips have no clear direction and are treated as one direction.")
     return warnings
 
 
@@ -237,6 +275,7 @@ def ingest(
         con.execute("CREATE TABLE service_days (service_id VARCHAR, service_date DATE, d INT)")
         con.executemany("INSERT INTO service_days VALUES (?, ?, ?)", service_days)
 
+        warnings += _infer_directions(con)
         _write(con, out, "frequencies.txt" in present)
         departures = _count(con, "SELECT count(*) FROM departures")
         if not departures:
