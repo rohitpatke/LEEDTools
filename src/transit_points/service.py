@@ -8,6 +8,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -33,6 +34,7 @@ from .geo import MILE_M, haversine_m, to_xy
 from .geocode import GeocodeError, Geocoder, Place
 from .places import PlaceStore
 from .store import Store
+from .turns import Busy, Turns
 from .walk import Point, Walk, WalkNetwork
 
 STEPS = ("locating", "finding_stops", "counting_trips", "scoring")
@@ -149,6 +151,7 @@ class Calculator:
         self.place_store = PlaceStore(data_dir / "places", self.places, self.feeds.limits)
         self.geocoder = geocoder or Geocoder(self.places)
         self.results = ResultStore()
+        self.turns = Turns(at_once=4, waiting=16, wait_s=30)
         self._lock = threading.Lock()
         self._loaded: tuple[tuple, Data] | None = None
 
@@ -202,6 +205,15 @@ class Calculator:
             for (feed, station), (target, walk) in best.items()
         ]
 
+    @contextmanager
+    def _turn(self) -> Iterator[None]:
+        """Held only while computing, never while sending, so a slow reader cannot keep it."""
+        try:
+            with self.turns.turn():
+                yield
+        except Busy:
+            raise CalculationError("busy") from None
+
     def run(
         self,
         version: Version,
@@ -211,7 +223,8 @@ class Calculator:
     ) -> Iterator[dict]:
         """Yields {"step": ...} as each step starts, then {"result": ...}."""
         yield {"step": "locating"}
-        data = self.data()
+        with self._turn():
+            data = self.data()
         place = self.locate(address, place_id)
         site = pin or (place.lat, place.lon)
         if not data.network.contains(*site):
@@ -221,20 +234,23 @@ class Calculator:
             raise CalculationError("pin_too_far")
 
         yield {"step": "finding_stops"}
-        reached = self.reach(data, site)
+        with self._turn():
+            reached = self.reach(data, site)
 
         yield {"step": "counting_trips"}
-        result = count(
-            [r.stop for r in reached],
-            data.folders,
-            self.feeds.feeds,
-            version,
-            self.rules,
-            self.settings,
-        )
+        with self._turn():
+            result = count(
+                [r.stop for r in reached],
+                data.folders,
+                self.feeds.feeds,
+                version,
+                self.rules,
+                self.settings,
+            )
 
         yield {"step": "scoring"}
-        report = self.report(result, place, site, pin is not None, moved, reached, data)
+        with self._turn():
+            report = self.report(result, place, site, pin is not None, moved, reached, data)
         report["result_id"] = self.results.add(report)
         yield {"result": report}
 

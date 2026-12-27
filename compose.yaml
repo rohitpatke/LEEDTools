@@ -1,0 +1,72 @@
+# docker compose up --build
+# Settings are in .env. See .env.example and docs/deployment.md.
+name: transit-points
+
+x-app: &app
+  build: .
+  image: transit-points-nyc
+  init: true
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: &logging
+    driver: json-file
+    options: { max-size: 5m, max-file: "3" }
+
+services:
+  # Downloads, checks and prepares the data. The only service that can change it.
+  updater:
+    <<: *app
+    command: [transit-points, schedule]
+    volumes: ["data:/data"]
+    networks: [updates]
+    mem_limit: 4g
+    pids_limit: 200
+
+  app:
+    <<: *app
+    depends_on: [updater]
+    volumes: ["data:/data:ro"]
+    networks: [web]
+    mem_limit: 3g
+    pids_limit: 300
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=20)"]
+      interval: 30s
+      timeout: 25s
+      start_period: 15m
+      start_interval: 5s
+
+  # HTTPS, with certificates fetched and renewed by itself once SITE_ADDRESS is a domain.
+  proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    depends_on: [app]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost}
+    ports:
+      - "${BIND:-127.0.0.1}:${HTTP_PORT:-8080}:80"
+      - "${BIND:-127.0.0.1}:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - proxy-config:/config
+    networks: [web]
+    mem_limit: 256m
+    pids_limit: 100
+
+networks:
+  web:
+  updates:
+
+volumes:
+  data:
+  certificates:
+  proxy-config:

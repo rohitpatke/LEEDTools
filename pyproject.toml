@@ -1,6 +1,6 @@
 [project]
 name = "transit-points-nyc"
-version = "0.1.0"
+version = "1.0.0"
 description = "Estimates LEED BD+C New Construction transit points for a New York City address. Not affiliated with USGBC."
 license = "Apache-2.0"
 requires-python = ">=3.12"

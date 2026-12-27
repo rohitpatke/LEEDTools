@@ -1,0 +1,24 @@
+{
+	admin off
+	servers {
+		protocols h1 h2
+		# Slow or oversized requests are dropped here, before they reach the app.
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 2m
+		}
+		max_header_size 16KB
+	}
+}
+
+# There is no "log" line on purpose: access logs would hold visitors' network addresses.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header -Server
+	header -Via
+	reverse_proxy app:8000 {
+		# Progress steps are passed on as they happen.
+		flush_interval -1
+	}
+}

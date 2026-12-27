@@ -16,6 +16,7 @@ import duckdb
 from .config import load_feeds, load_places, load_rules, load_settings
 from .counter import DAYS, NearbyStop, Result, count
 from .places import PlaceStore
+from .schedule import run_forever
 from .store import Store
 
 EARTH_MI = 3958.7613
@@ -155,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
         choices=[*load_feeds().feeds, "walk", "entrances", "tiles"],
         help="update just this source (repeatable)",
     )
+    commands.add_parser("schedule", help="keep everything up to date until stopped")
     commands.add_parser("status", help="show what is loaded")
     counting = commands.add_parser("count", help="count trips and score them")
     counting.add_argument("--version", required=True, choices=list(load_rules().versions))
@@ -202,6 +204,9 @@ def main(argv: list[str] | None = None) -> int:
                 kept = f" Keeping the copy from {meta['downloaded_at'][:10]}." if meta else ""
                 print(f"{name}: FAILED, {attempt['error']}.{kept}", flush=True)
         return 1 if failed else 0
+
+    if args.command == "schedule":
+        run_forever(args.data, feeds)
 
     if args.command == "status":
         for feed_id in feeds.feeds:

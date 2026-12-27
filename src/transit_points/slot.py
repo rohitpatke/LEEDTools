@@ -3,10 +3,12 @@
 <home>/<version>/          the files, plus meta.json
 <home>/current.json        which version is live
 <home>/last_attempt.json   outcome of the latest update, good or bad
+<home>/last_start.json     when the latest update began, even if it was killed
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
@@ -15,10 +17,6 @@ import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-
-from .download import DownloadError
-from .safe_zip import UnsafeZip
-from .weeks import NoRepresentativeWeek
 
 VERSION_NAME = re.compile(r"[0-9a-f]{12}-f\d+-\d{8}")
 
@@ -63,6 +61,10 @@ class Slot:
     def last_attempt(self) -> dict | None:
         return _read_json(self.home / "last_attempt.json")
 
+    def last_start(self) -> datetime | None:
+        started = _read_json(self.home / "last_start.json")
+        return datetime.fromisoformat(started["at"]) if started else None
+
     def failure_note(self, name: str) -> str | None:
         meta, attempt = self.meta(), self.last_attempt()
         if meta and attempt and not attempt["ok"]:
@@ -75,7 +77,18 @@ class Slot:
     def update(self, build: Build) -> dict:
         """Build a new version and make it live. A failure leaves the live version alone."""
         self.home.mkdir(parents=True, exist_ok=True)
+        with (self.home / ".lock").open("w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return {"ok": False, "error": "another update of this source is running"}
+            return self._update(build)
+
+    def _update(self, build: Build) -> dict:
+        for left in self.home.glob(".staging-*"):  # from an update that was killed
+            shutil.rmtree(left, ignore_errors=True)
         attempt = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "ok": False}
+        _write_json(self.home / "last_start.json", {"at": attempt["at"]})
         staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.home))
         try:
             scratch, built = staging / "scratch", staging / "built"
@@ -90,7 +103,7 @@ class Slot:
             _write_json(self.home / "current.json", {"version": version})
             attempt |= {"ok": True, "version": version}
             self._prune(keep=version)
-        except (DownloadError, UnsafeZip, InvalidData, NoRepresentativeWeek, OSError) as error:
+        except Exception as error:  # noqa: BLE001  whatever a bad file causes, keep the old copy
             attempt["error"] = f"{type(error).__name__}: {error}"
         finally:
             shutil.rmtree(staging, ignore_errors=True)

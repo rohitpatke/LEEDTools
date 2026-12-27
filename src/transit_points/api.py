@@ -21,8 +21,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from .errors import describe
 from .geocode import GeocodeError
-from .report import Busy, Renderer, ReportError
+from .report import Renderer, ReportError
 from .service import CalculationError, Calculator
+from .turns import Busy
 
 MAX_BODY_BYTES = 4096
 HEADERS = {
@@ -30,8 +31,11 @@ HEADERS = {
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=()",
     "Referrer-Policy": "no-referrer",
-    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    # Only this host. Whoever runs the site may have other subdomains without HTTPS.
+    "Strict-Transport-Security": "max-age=31536000",
+    "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
 }
 # The page loads everything from this server. MapLibre needs data: and blob: for images only.
@@ -43,6 +47,15 @@ PAGE_POLICY = (
 MAP_PATH = "/tiles/nyc.pmtiles"
 WEB_DIR = Path(__file__).resolve().parents[2] / "web" / "dist"
 log = logging.getLogger("transit_points")
+
+
+def log_failure(what: str, error: Exception) -> None:
+    """The type and place only: messages and values can contain the address."""
+    trace = error.__traceback__
+    while trace and trace.tb_next:
+        trace = trace.tb_next
+    place = f"{Path(trace.tb_frame.f_code.co_filename).name}:{trace.tb_lineno}" if trace else "?"
+    log.error("%s failed: %s at %s", what, type(error).__name__, place)
 
 
 def headers_for(path: str, ok: bool) -> dict[str, str]:
@@ -191,13 +204,18 @@ def create_app(
     app.state.renderer = renderer or Renderer()
     per_minute = {"suggest": 90, "calculate": 12, "report": 6} | (limits or {})
     app.state.limiters = {name: RateLimiter(n) for name, n in per_minute.items()}
-    app.add_middleware(LimitBody)
 
     @app.middleware("http")
     async def add_headers(request: Request, call_next):
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as error:  # noqa: BLE001
+            log_failure("request", error)
+            response = JSONResponse({"error": describe("unexpected")}, 500)
         response.headers.update(headers_for(request.url.path, response.status_code < 400))
         return response
+
+    app.add_middleware(LimitBody)  # added last, so it runs first
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, error: RequestValidationError):
@@ -271,12 +289,7 @@ def create_app(
             except CalculationError as error:
                 yield json.dumps({"error": error.detail}) + "\n"
             except Exception as error:  # noqa: BLE001
-                # The type and place only: messages and values can contain the address.
-                trace = error.__traceback__
-                while trace and trace.tb_next:
-                    trace = trace.tb_next
-                line = f"{Path(trace.tb_frame.f_code.co_filename).name}:{trace.tb_lineno}"
-                log.error("calculation failed: %s at %s", type(error).__name__, line)
+                log_failure("calculation", error)
                 yield json.dumps({"error": describe("unexpected")}) + "\n"
 
         return StreamingResponse(lines(), media_type="application/x-ndjson")

@@ -39,6 +39,10 @@ MESSAGES = {
         "Too many requests from your connection.",
         "Wait a minute and try again.",
     ),
+    "busy": (
+        "Many people are using this site right now.",
+        "Wait a minute and try again.",
+    ),
     "result_expired": (
         "These results have expired.",
         "Press Calculate again, then download the report.",

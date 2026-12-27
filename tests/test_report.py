@@ -16,7 +16,8 @@ from weasyprint.urls import FatalURLFetchingError, URLFetcher
 from transit_points import report, report_map
 from transit_points.api import create_app
 from transit_points.config import load_modes, load_rules
-from transit_points.report import Busy, Renderer, ReportError, build_html, grid, write_pdf
+from transit_points.report import Renderer, ReportError, build_html, grid, write_pdf
+from transit_points.turns import Busy
 
 
 @pytest.fixture(scope="module")
@@ -163,8 +164,7 @@ def test_slow_reports_are_stopped(results):
 
 def test_only_so_many_at_once(results):
     renderer = Renderer(at_once=1, wait_s=0.01)
-    renderer._turns.acquire()
-    with pytest.raises(Busy):
+    with renderer.turns.turn(), pytest.raises(Busy):
         renderer.render(results["v5"], None)
 
 

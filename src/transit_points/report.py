@@ -12,13 +12,13 @@ import re
 import resource
 import subprocess
 import sys
-import threading
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from .config import load_modes
 from .counter import DAYS
+from .turns import Turns
 
 TIMEOUT_S = 60
 MEMORY_BYTES = 2_000_000_000
@@ -30,32 +30,31 @@ class ReportError(Exception):
     pass
 
 
-class Busy(ReportError):
-    pass
-
-
 class Renderer:
-    def __init__(self, at_once: int = 2, timeout_s: float = TIMEOUT_S, wait_s: float = WAIT_S):
-        self._turns = threading.BoundedSemaphore(at_once)
-        self.timeout_s, self.wait_s = timeout_s, wait_s
+    def __init__(
+        self,
+        at_once: int = 2,
+        timeout_s: float = TIMEOUT_S,
+        wait_s: float = WAIT_S,
+        waiting: int = 6,
+    ):
+        self.turns = Turns(at_once, waiting, wait_s)
+        self.timeout_s = timeout_s
 
     def render(self, result: dict, tiles: Path | None) -> bytes:
-        if not self._turns.acquire(timeout=self.wait_s):
-            raise Busy
+        job = json.dumps({"result": result, "tiles": str(tiles) if tiles else None})
         try:
-            job = json.dumps({"result": result, "tiles": str(tiles) if tiles else None})
-            done = subprocess.run(  # noqa: S603
-                [sys.executable, "-I", "-m", "transit_points.report"],
-                input=job.encode(),
-                capture_output=True,
-                timeout=self.timeout_s,
-                # Nothing secret from the server's environment is passed on.
-                env={k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG")},
-            )
+            with self.turns.turn():
+                done = subprocess.run(  # noqa: S603
+                    [sys.executable, "-I", "-m", "transit_points.report"],
+                    input=job.encode(),
+                    capture_output=True,
+                    timeout=self.timeout_s,
+                    # Nothing secret from the server's environment is passed on.
+                    env={k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG")},
+                )
         except subprocess.TimeoutExpired:
             raise ReportError("timed out") from None
-        finally:
-            self._turns.release()
         if done.returncode or not done.stdout.startswith(b"%PDF-"):
             raise ReportError(f"exit code {done.returncode}")
         return done.stdout

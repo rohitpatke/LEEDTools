@@ -4,35 +4,41 @@ Estimates LEED BD+C: New Construction transit points for a New York City address
 **Estimate only. Not affiliated with, or endorsed by, USGBC or the MTA.** Check every threshold
 against the official USGBC rating system.
 
-**Status: phase 4 of 5.** The data pipeline, scoring API, web page and PDF report work. The
-deployment guide comes in the next phase.
+Give it an address and a LEED version (v4, v4.1 or v5). It measures the walk to every nearby stop,
+counts weekday and weekend trips from the published schedules, and shows the points on a page with
+a map, a route table and a PDF report.
 
-## Try it
+## Run it
 
-Needs [uv](https://docs.astral.sh/uv/), and Node.js 22 or later for the web page.
-The PDF report also needs [Pango](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html),
-for example `apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0`.
+Needs [Docker](https://docs.docker.com/get-started/get-docker/) with Compose 2.24 or later.
+
+```sh
+git clone https://github.com/rohitpatke/LEEDTools.git && cd LEEDTools
+docker compose up --build
+```
+
+Open http://localhost:8080. The first download of schedules and streets takes a few minutes, and
+until then the page says that data isn't available. After that, it updates itself.
+
+To put it on the internet with HTTPS, follow the [deployment guide](docs/deployment.md).
+
+## Work on the code
+
+Needs [uv](https://docs.astral.sh/uv/), Node.js 22 or later, and
+[Pango](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html) for the PDF, for example
+`apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0`.
 
 ```sh
 uv sync
 uv run transit-points update       # download, check and preprocess all data and the map
 uv run transit-points status       # what is loaded, and which week is used
-uv run transit-points count --version v5 --near 40.7527,-73.9772
-uv run transit-points count --version v4 --stop mta_subway:631 --times
 uv run pytest
-```
-
-`count --near` is a quick check that uses straight-line distance, so it can overcount. The API
-measures real walks.
-
-## Run the web page
-
-```sh
 (cd web && npm ci && npm run build)
 uv run uvicorn --factory transit_points.api:create_app --workers 1 --no-access-log
 ```
 
-Then open http://127.0.0.1:8000. Keep it to one worker: results and rate limits are held in memory. Results expire after an hour.
+Then open http://127.0.0.1:8000. Keep it to one worker: results and rate limits
+are held in memory. Results expire after an hour.
 
 | Endpoint | Does |
 | --- | --- |
@@ -46,6 +52,16 @@ Then open http://127.0.0.1:8000. Keep it to one worker: results and rate limits 
 Addresses go in the request body, never in the URL.
 
 While working on the page, run `npm run dev` in `web/` next to the server.
+
+### Count from the command line
+
+```sh
+uv run transit-points count --version v5 --near 40.7527,-73.9772
+uv run transit-points count --version v4 --stop mta_subway:631 --times
+```
+
+`--near` is a quick check that uses straight-line distance, so it can overcount. The page and the
+API measure real walks.
 
 ### Browser tests
 
@@ -90,22 +106,40 @@ it was moved to the real entrance. `scripts/cross_check_walk.py` compares random
 
 ## Updating feeds
 
-Run `transit-points update` on a schedule, for example daily. Each feed is downloaded, checked and
-built separately, then swapped in. If anything fails, the last good copy stays live and every
-result says so. The command exits with 1 if any feed failed.
+With Docker, the `updater` service does this. Otherwise keep `transit-points schedule` running. It
+updates schedules daily, and streets, the map and subway entrances weekly. `transit-points update`
+updates everything once, and exits with 1 if anything failed.
+
+Each source is downloaded, checked and built separately, then swapped in. If anything fails, the
+last good copy stays live and every result says so.
 
 `scripts/cross_check.py` recounts random stops straight from a raw feed with separate code, as a
 check on the pipeline.
 
-## Data
+## Data and attribution
 
-Schedules come from the MTA, NYC Ferry and NYC DOT. Feeds belong to their publishers and are not
-part of this repository.
+No transit or map data is part of this repository. Each copy of the app downloads its own.
 
-The walking network is © OpenStreetMap contributors, available under the
-[Open Database License](https://www.openstreetmap.org/copyright), from the BBBike extract of New
-York. The background map comes from the same source, in the Shortbread tile format, and is served
-from this server. No map service is contacted. Subway entrances come from data.ny.gov and address search from NYC GeoSearch.
+| Data | From | Terms |
+| --- | --- | --- |
+| Subway, bus and rail schedules | [MTA](https://www.mta.info/developers), stored on your own server | [MTA terms](https://www.mta.info/developers/terms-and-conditions) |
+| NYC Ferry schedules | [NYC Ferry](https://ferry.nyc/developer-tools) | Developer terms on that page |
+| Staten Island Ferry schedules | NYC DOT | [NYC Open Data terms](https://www.nyc.gov/html/data/terms.html) |
+| Subway entrances | MTA, on [data.ny.gov](https://data.ny.gov/d/i9wp-a4ja) | data.ny.gov terms of use |
+| Address search | [NYC GeoSearch](https://geosearch.planninglabs.nyc), NYC Department of City Planning | |
+| Streets, paths and background map | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), prepared by [BBBike](https://download.bbbike.org/osm/) | [Open Database License](https://opendatacommons.org/licenses/odbl/) |
+
+Schedules can be incomplete or out of date, and this project makes no promise that they are
+accurate. The page and the PDF credit OpenStreetMap, as its license requires. If you change
+either, keep that credit.
+
+The icons are drawn for this project. It uses no MTA or LEED logos and no MTA maps. LEED is a
+trademark of the U.S. Green Building Council.
+
+## Help and security
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to make a change. [SECURITY.md](SECURITY.md) says how
+to report a vulnerability, and [docs/security-review.md](docs/security-review.md) what was checked.
 
 ## License
 
