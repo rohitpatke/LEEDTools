@@ -39,7 +39,7 @@ if [ "$domain" != localhost ] && command -v getent >/dev/null; then
 fi
 
 docker compose up --build --detach
-echo "Waiting for the first download of schedules and streets. This can take 15 minutes."
+echo "Waiting for the first download of schedules and streets. This takes 2 to 15 minutes."
 seen=0
 tries=0
 until docker compose exec -T app python3 -c \
@@ -52,6 +52,15 @@ until docker compose exec -T app python3 -c \
         echo "The updater tries again within 15 minutes. Still waiting."
         seen=$failed
     fi
+    sleep 10
+done
+
+# The map background is the last download.
+tries=0
+until docker compose exec -T app python3 -c \
+    "import json, sys, urllib.request as u; sys.exit(not json.load(u.urlopen('http://127.0.0.1:8000/api/config', timeout=20))['map'])" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 90 ] || stop "The site works, but its map background did not arrive. Read: docker compose logs updater"
     sleep 10
 done
 

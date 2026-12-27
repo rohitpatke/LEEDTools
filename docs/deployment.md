@@ -34,7 +34,7 @@ scripts/deploy.sh transit.example.org    # your own domain
 ```
 
 The script checks the server and the domain, writes `.env`, builds and starts everything, and waits for the
-first download, which can take 15 minutes. It then checks the site from the outside: the page, HTTPS, the
+first download, which takes 2 to 15 minutes. It then checks the site from the outside: the page, HTTPS, the
 map, one real calculation and its PDF. The certificate is fetched and renewed by itself.
 
 To do the same by hand, copy `.env.example` to `.env`, set its four values, and run
