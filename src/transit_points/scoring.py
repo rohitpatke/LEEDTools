@@ -69,7 +69,7 @@ def score(
 
     tier = highest_tier(tiers, weekday, weekend)
     base = tier.points if tier else 0
-    max_points = tiers[-1].points
+    table_top = tiers[-1].points
 
     bonus = 0
     rb = rule.route_diversity_bonus
@@ -79,7 +79,7 @@ def score(
         weekend_ok = all(r.weekend <= share * tier.weekend for r in routes)
         both = settings.bonus_requires_weekday_and_weekend.value
         if (weekday_ok and weekend_ok) if both else (weekday_ok or weekend_ok):
-            bonus = min(rb.points, max_points - base)
+            bonus = min(rb.points, table_top - base)
 
     following = next((t for t in tiers if t.points > base), None)
     next_tier = following and NextTier(
@@ -91,7 +91,7 @@ def score(
     )
     return Score(
         points=base + bonus,
-        max_points=max_points,
+        max_points=rule.tiers[-1].points,
         base_points=base,
         bonus_points=bonus,
         table=table,

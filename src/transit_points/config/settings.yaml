@@ -23,7 +23,7 @@ staten_island_railway_is_commuter_rail:
 commuter_only_table_is_exclusive:
   value: true
   options: [true, false]
-  why: "v4 sites served only by commuter rail or ferry are scored on that table alone, which tops out at 3 points."
+  why: "v4 sites served only by commuter rail or ferry are scored on that table alone, which tops out at 3 of the 5 points, extra point included."
 collapse_identical_departures:
   value: true
   options: [true, false]

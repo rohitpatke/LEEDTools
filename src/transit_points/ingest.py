@@ -186,8 +186,9 @@ def _check(con: duckdb.DuckDBPyConnection, present: set[str]) -> list[str]:
 def _infer_directions(con: duckdb.DuckDBPyConnection) -> list[str]:
     """Fill in direction_id where a feed leaves it out, if the endpoints make it certain.
 
-    Only trips that run in the representative week matter. When every such trip on a route runs between the same two stations, A to B and B to A are the
-    two directions. Anything less clear stays unknown and is treated as a single direction.
+    Only trips that run in the representative week matter. When every such trip on a route runs
+    between the same two stations, A to B and B to A are the two directions. Anything less clear
+    stays unknown and is treated as a single direction.
     """
     missing = """SELECT count(*) FROM trips WHERE direction_id IS NULL
         AND service_id IN (SELECT service_id FROM service_days)"""
@@ -202,7 +203,8 @@ def _infer_directions(con: duckdb.DuckDBPyConnection) -> list[str]:
         FROM trips AS t JOIN stop_times AS st ON st.trip_id = t.trip_id
         JOIN stops AS s ON s.stop_id = st.stop_id
         WHERE t.direction_id IS NULL
-          AND t.service_id IN (SELECT service_id FROM service_days) GROUP BY t.route_id, t.trip_id""")
+          AND t.service_id IN (SELECT service_id FROM service_days)
+        GROUP BY t.route_id, t.trip_id""")
     con.execute("""
         UPDATE trips SET direction_id = CASE WHEN e.first_id < e.last_id THEN '0' ELSE '1' END
         FROM ends AS e

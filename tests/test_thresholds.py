@@ -72,7 +72,9 @@ def test_v4_commuter_table_does_not_exist_in_later_versions():
 
 def test_v4_commuter_only_site_stops_at_three_points_unless_configured():
     busy = ("commuter_rail", 400, 300)
-    assert points("v4", busy).points == 3
+    capped = points("v4", busy)
+    assert (capped.points, capped.max_points) == (3, 5)
+    assert points("v4", ("ferry", 36, 7), ("ferry", 36, 7)).points == 3
     assert points("v4", busy, commuter_only_table_is_exclusive=False).points == 5
 
 
