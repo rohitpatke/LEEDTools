@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 
 from . import entrances as entrance_data
+from . import tiles as tile_data
 from . import walk_build
 from .config import Limits, Places
 from .download import download
@@ -20,6 +21,7 @@ class PlaceStore:
         self.limits = limits
         self.walk = Slot(root / "walk")
         self.entrances = Slot(root / "entrances")
+        self.tiles = Slot(root / "tiles")
 
     def _get(self, url: str, target: Path, max_mb: int):
         limits = self.limits.model_copy(update={"max_download_mb": max_mb})
@@ -58,6 +60,23 @@ class PlaceStore:
             return f"{sha256[:12]}-f{entrance_data.FORMAT}-{today:%Y%m%d}", meta
 
         return self.entrances.update(build)
+
+    def update_tiles(self, today: date) -> dict:
+        rules = self.places.tiles
+
+        def build(scratch: Path, built: Path) -> tuple[str, dict]:
+            got = self._get(rules.url, scratch / "map.zip", rules.max_download_mb)
+            meta = tile_data.build_tiles(
+                scratch / "map.zip", built, rules.max_unzipped_mb * 1_000_000
+            )
+            meta |= {"url": rules.url, "sha256": got.sha256, "published": got.last_modified}
+            return f"{got.sha256[:12]}-f{tile_data.FORMAT}-{today:%Y%m%d}", meta
+
+        return self.tiles.update(build)
+
+    def map_file(self) -> Path | None:
+        folder = self.tiles.folder()
+        return folder / tile_data.NAME if folder else None
 
     def load_entrances(self) -> dict[str, dict[str, list]]:
         folder = self.entrances.folder()

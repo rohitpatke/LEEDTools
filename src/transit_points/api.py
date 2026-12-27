@@ -15,7 +15,8 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from .errors import describe
@@ -26,11 +27,32 @@ MAX_BODY_BYTES = 4096
 HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
     "Referrer-Policy": "no-referrer",
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "X-Content-Type-Options": "nosniff",
 }
+# The page loads everything from this server. MapLibre needs data: and blob: for images only.
+PAGE_POLICY = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+    "connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'"
+)
+MAP_PATH = "/tiles/nyc.pmtiles"
+WEB_DIR = Path(__file__).resolve().parents[2] / "web" / "dist"
 log = logging.getLogger("transit_points")
+
+
+def headers_for(path: str, ok: bool) -> dict[str, str]:
+    if not ok or path.startswith("/api/"):
+        return HEADERS
+    if path == MAP_PATH:  # the map library compares ETags, so a new map is noticed
+        return HEADERS | {"Cache-Control": "public, max-age=3600"}
+    # Built files have a hash in their name. The page itself must always be checked.
+    cache = "public, max-age=31536000, immutable" if path.startswith("/assets/") else "no-cache"
+    return HEADERS | {"Cache-Control": cache, "Content-Security-Policy": PAGE_POLICY}
+
 
 Address = Annotated[
     str,
@@ -147,7 +169,9 @@ def _limit(name: str) -> Callable:
 
 
 def create_app(
-    calculator: Calculator | None = None, limits: dict[str, int] | None = None
+    calculator: Calculator | None = None,
+    limits: dict[str, int] | None = None,
+    web_dir: Path | None = None,
 ) -> FastAPI:
     # httpx logs full URLs, and the address search has the address in its URL.
     for noisy in ("httpx", "httpcore"):
@@ -164,7 +188,7 @@ def create_app(
     @app.middleware("http")
     async def add_headers(request: Request, call_next):
         response = await call_next(request)
-        response.headers.update(HEADERS)
+        response.headers.update(headers_for(request.url.path, response.status_code < 400))
         return response
 
     @app.exception_handler(RequestValidationError)
@@ -184,6 +208,31 @@ def create_app(
         except CalculationError as error:
             return JSONResponse({"ok": False, "error": error.detail}, 503)
         return JSONResponse({"ok": True})
+
+    @app.get("/api/config")
+    def config() -> JSONResponse:
+        calc = app.state.calculator
+        return JSONResponse(
+            {
+                "versions": [
+                    {
+                        "id": id_,
+                        "label": v.label,
+                        "credit": v.credit,
+                        "max_points": max(t.points for t in v.tiers),
+                    }
+                    for id_, v in calc.rules.versions.items()
+                ],
+                "map": MAP_PATH if calc.place_store.map_file() else None,
+            }
+        )
+
+    @app.get(MAP_PATH)
+    def background_map() -> Response:
+        path = app.state.calculator.place_store.map_file()
+        if path is None:
+            return JSONResponse({"error": describe("data_unavailable")}, 404)
+        return FileResponse(path, media_type="application/octet-stream")
 
     @app.post("/api/suggest", dependencies=[Depends(_limit("suggest"))])
     def suggest(body: SuggestBody) -> JSONResponse:
@@ -224,4 +273,7 @@ def create_app(
 
         return StreamingResponse(lines(), media_type="application/x-ndjson")
 
+    web_dir = web_dir or Path(os.environ.get("WEB_DIR", WEB_DIR))
+    if web_dir.is_dir():
+        app.mount("/", StaticFiles(directory=web_dir, html=True))
     return app

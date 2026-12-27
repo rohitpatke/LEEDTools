@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 import threading
 import time
@@ -13,6 +14,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import duckdb
+import shapely
 
 from .config import (
     Feeds,
@@ -296,6 +298,8 @@ class Calculator:
             "site": {
                 "lat": site[0],
                 "lon": site[1],
+                "address_lat": place.lat,
+                "address_lon": place.lon,
                 "pin_moved": pinned,
                 "pin_moved_ft": round(moved_m * 3.28084) if pinned else 0,
             },
@@ -314,6 +318,7 @@ class Calculator:
             },
             "trips_by_day": dict(zip(DAYS, result.totals_by_day, strict=True)),
             "distance_limits_mi": self.rules.distance_limits_mi,
+            "areas": self.areas(data, site),
             "routes": routes,
             "excluded": excluded,
             "notice": None if routes else describe("no_qualifying_stops"),
@@ -329,6 +334,21 @@ class Calculator:
             },
             "data": [self._feed_dates(f) for f in feed_ids] + self._place_dates(),
         }
+
+    def areas(self, data: Data, site: Point) -> list[dict]:
+        """The walking areas for the map, widest first so the smaller one is drawn on top."""
+        limits = sorted(set(self.rules.distance_limits_mi.values()), reverse=True)
+        shapes = data.network.areas(
+            site, [mi * MILE_M for mi in limits], self.places.measuring.max_snap_m
+        )
+        return [
+            {
+                "miles": mi,
+                "modes": [m for m, v in self.rules.distance_limits_mi.items() if v == mi],
+                "shape": json.loads(shapely.to_geojson(shapely.set_precision(shape, 1e-6))),
+            }
+            for mi, shape in zip(limits, shapes, strict=True)
+        ]
 
     def warnings(self, data: Data, reached: list[Reached], now: datetime) -> list[str]:
         notes = [*self.feed_store.warnings(now.date()), *self.place_store.warnings()]
@@ -369,6 +389,7 @@ class Calculator:
         for name, slot in (
             ("OpenStreetMap walking network", self.place_store.walk),
             ("MTA subway entrances", self.place_store.entrances),
+            ("OpenStreetMap background map", self.place_store.tiles),
         ):
             if meta := slot.meta():
                 rows.append(

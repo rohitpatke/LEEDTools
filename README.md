@@ -4,16 +4,16 @@ Estimates LEED BD+C: New Construction transit points for a New York City address
 **Estimate only. Not affiliated with, or endorsed by, USGBC or the MTA.** Check every threshold
 against the official USGBC rating system.
 
-**Status: phase 2 of 5.** The data pipeline, walking distances and scoring API work. The web page
-and the PDF report come in later phases.
+**Status: phase 3 of 5.** The data pipeline, scoring API and web page work. The PDF report and the
+deployment guide come in later phases.
 
 ## Try it
 
-Needs [uv](https://docs.astral.sh/uv/).
+Needs [uv](https://docs.astral.sh/uv/), and Node.js 22 or later for the web page.
 
 ```sh
 uv sync
-uv run transit-points update       # download, check and preprocess feeds, streets and entrances
+uv run transit-points update       # download, check and preprocess all data and the map
 uv run transit-points status       # what is loaded, and which week is used
 uv run transit-points count --version v5 --near 40.7527,-73.9772
 uv run transit-points count --version v4 --stop mta_subway:631 --times
@@ -23,21 +23,35 @@ uv run pytest
 `count --near` is a quick check that uses straight-line distance, so it can overcount. The API
 measures real walks.
 
-## Run the API
+## Run the web page
 
 ```sh
+(cd web && npm ci && npm run build)
 uv run uvicorn --factory transit_points.api:create_app --workers 1 --no-access-log
 ```
 
-Keep it to one worker: results and rate limits are held in memory. Results expire after an hour.
+Then open http://127.0.0.1:8000. Keep it to one worker: results and rate limits are held in memory. Results expire after an hour.
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /api/health` | Says whether the server is up |
+| `GET /api/health` | Says whether the server is up and has data |
+| `GET /api/config` | LEED versions and the map address |
+| `GET /tiles/nyc.pmtiles` | The background map, read in small ranges |
 | `POST /api/suggest` | Address suggestions |
 | `POST /api/calculate` | Streams progress steps, then the result, one JSON object per line |
 
 Addresses go in the request body, never in the URL.
+
+While working on the page, run `npm run dev` in `web/` next to the server.
+
+### Browser tests
+
+```sh
+cd web && npx playwright install chromium && npm run build && npm run e2e
+```
+
+They run on a desktop and a phone screen against a made-up city, so they need no downloads. They
+cover the full flow, keyboard use, every error message and automated accessibility checks.
 
 ## How walks are measured
 
@@ -62,7 +76,7 @@ it was moved to the real entrance. `scripts/cross_check_walk.py` compares random
 | `leed_rules.yaml` | Distances, tiers and points for v4, v4.1 and v5 |
 | `settings.yaml` | Choices LEED or the data leave open, each with a conservative default |
 | `feeds.yaml` | Feed addresses, allowed hosts, size limits, agencies not loaded |
-| `places.yaml` | Street map, subway entrance and address search sources, and walking limits |
+| `places.yaml` | Street, background map, subway entrance and address search sources, and walking limits |
 
 ## Updating feeds
 
@@ -80,7 +94,8 @@ part of this repository.
 
 The walking network is © OpenStreetMap contributors, available under the
 [Open Database License](https://www.openstreetmap.org/copyright), from the BBBike extract of New
-York. Subway entrances come from data.ny.gov and address search from NYC GeoSearch.
+York. The background map comes from the same source, in the Shortbread tile format, and is served
+from this server. No map service is contacted. Subway entrances come from data.ny.gov and address search from NYC GeoSearch.
 
 ## License
 

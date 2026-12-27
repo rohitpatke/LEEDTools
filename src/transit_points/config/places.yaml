@@ -25,6 +25,11 @@ entrances:
   max_download_mb: 10
   min_rows: 1000
 
+tiles:                          # background map only, never used for counting
+  url: "https://download.bbbike.org/osm/bbbike/NewYork/NewYork.osm.pmtiles-shortbread.zip"
+  max_download_mb: 200
+  max_unzipped_mb: 250
+
 geosearch:
   base_url: "https://geosearch.planninglabs.nyc/v2"
   timeout_s: 6

@@ -152,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     update.add_argument(
         "--only",
         action="append",
-        choices=[*load_feeds().feeds, "walk", "entrances"],
+        choices=[*load_feeds().feeds, "walk", "entrances", "tiles"],
         help="update just this source (repeatable)",
     )
     commands.add_parser("status", help="show what is loaded")
@@ -184,11 +184,13 @@ def main(argv: list[str] | None = None) -> int:
         failed = 0
         today = date.today()
         places = PlaceStore(args.data / "places", load_places(), feeds.limits)
-        for name in args.only or [*feeds.feeds, "walk", "entrances"]:
+        for name in args.only or [*feeds.feeds, "walk", "entrances", "tiles"]:
             if name == "walk":
                 slot, attempt = places.walk, places.update_walk(today)
             elif name == "entrances":
                 slot, attempt = places.entrances, places.update_entrances(today)
+            elif name == "tiles":
+                slot, attempt = places.tiles, places.update_tiles(today)
             else:
                 slot, attempt = store.slot(name), store.update(name, today)
             meta = slot.meta()

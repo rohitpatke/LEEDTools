@@ -25,3 +25,8 @@ def to_xy(lat, lon):
     x = (np.asarray(lon) - LON0) * M_PER_DEG * np.cos(np.radians(LAT0))
     y = (np.asarray(lat) - LAT0) * M_PER_DEG
     return np.column_stack([np.atleast_1d(x), np.atleast_1d(y)])
+
+
+def to_lonlat(xy):
+    lon = xy[:, 0] / (M_PER_DEG * np.cos(np.radians(LAT0))) + LON0
+    return np.column_stack([lon, xy[:, 1] / M_PER_DEG + LAT0])

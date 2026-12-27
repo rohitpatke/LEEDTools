@@ -107,6 +107,12 @@ class Entrances(Strict):
     min_rows: int
 
 
+class Tiles(Strict):
+    url: str
+    max_download_mb: int
+    max_unzipped_mb: int
+
+
 class Geosearch(Strict):
     base_url: str
     timeout_s: float
@@ -124,6 +130,7 @@ class Places(Strict):
     allowed_hosts: dict[str, list[Literal["http", "https"]]]
     osm: Osm
     entrances: Entrances
+    tiles: Tiles
     geosearch: Geosearch
     measuring: Measuring
 

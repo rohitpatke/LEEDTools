@@ -13,9 +13,11 @@ from scipy.sparse import coo_array, csr_array
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
-from .geo import haversine_m, to_xy
+from .geo import haversine_m, to_lonlat, to_xy
 
 Point = tuple[float, float]  # latitude, longitude
+STREET_M = 18.0  # how far a walking area reaches to each side of a street
+BLOCK_M2 = 60_000.0  # gaps up to this size count as city blocks and are filled in
 
 
 @dataclass(frozen=True)
@@ -84,6 +86,67 @@ class WalkNetwork:
         offset = float(haversine_m(*point, lat, lon))
         return Snap(segment, fraction, lat, lon, offset) if offset <= limit_m else None
 
+    def _around(self, site: Point, limit_m: float):
+        """The part of the network a walk of limit_m can use: it never leaves that circle.
+
+        Returns the nodes, the segments, and each segment's ends as positions in nodes.
+        """
+        nodes = np.array(
+            self.tree.query_ball_point(to_xy(*site)[0], limit_m * 1.01 + self.max_segment_m),
+            dtype=np.int64,
+        )
+        nodes.sort()
+        segments = self._segments_at(nodes)
+        u, v = np.searchsorted(nodes, self.u[segments]), np.searchsorted(nodes, self.v[segments])
+        size = len(nodes)
+        inside = (u < size) & (v < size)
+        inside[inside] = (nodes[u[inside]] == self.u[segments[inside]]) & (
+            nodes[v[inside]] == self.v[segments[inside]]
+        )
+        return nodes, segments[inside], u[inside], v[inside]
+
+    def areas(self, site: Point, limits_m: Sequence[float], max_snap_m: float) -> list:
+        """For the map: the ground within each walking distance, as shapely shapes in degrees.
+
+        Every street that can be reached is widened a little, and gaps the size of a city block
+        are filled in. Counting never uses these shapes.
+        """
+        origin = self.snap(site, max_snap_m)
+        if origin is None:
+            return [shapely.MultiPolygon()] * len(limits_m)
+        nodes, segments, u, v = self._around(site, max(limits_m))
+        size = len(nodes)
+        whole, f = self.length[origin.segment], origin.fraction
+        ends = np.searchsorted(nodes, [self.u[origin.segment], self.v[origin.segment]])
+        graph = _shortest_links(
+            np.concatenate([u, [size, size]]),
+            np.concatenate([v, ends]),
+            np.concatenate(
+                [
+                    np.maximum(self.length[segments], 1e-6),
+                    np.maximum([f * whole, (1 - f) * whole], 1e-6),
+                ]
+            ),
+            size + 1,
+        )
+        away = origin.offset_m + dijkstra(graph, directed=False, indices=size, limit=max(limits_m))
+        xy, length = self.xy[nodes], np.maximum(self.length[segments], 1e-6)
+        here = to_xy(origin.lat, origin.lon)
+        shapes = []
+        for limit in limits_m:
+            lines = [np.stack([to_xy(*site), here], axis=1)]
+            for near, far in ((u, v), (v, u)):
+                # How much of the segment can be walked, starting from this end.
+                part = np.clip((limit - away[near]) / length, 0, 1)
+                reached = part > 0
+                a, b = xy[near[reached]], xy[far[reached]]
+                lines.append(np.stack([a, a + part[reached, None] * (b - a)], axis=1))
+            streets = shapely.linestrings(np.concatenate(lines))
+            shape = shapely.union_all(shapely.buffer(streets, STREET_M, quad_segs=2))
+            shape = shapely.simplify(_fill_blocks(shape), 2)
+            shapes.append(shapely.transform(shape, to_lonlat))
+        return shapes
+
     def measure(
         self, site: Point, targets: Sequence[Point], limit_m: float, max_snap_m: float
     ) -> tuple[Snap | None, list[Walk | None]]:
@@ -97,20 +160,8 @@ class WalkNetwork:
             return None, [None] * len(targets)
         ends = [self.snap(target, max_snap_m) for target in targets]
 
-        # A walk of limit_m never leaves a circle of that radius.
-        nodes = np.array(
-            self.tree.query_ball_point(to_xy(*site)[0], limit_m * 1.01 + self.max_segment_m),
-            dtype=np.int64,
-        )
-        nodes.sort()
-        segments = self._segments_at(nodes)
-        u, v = np.searchsorted(nodes, self.u[segments]), np.searchsorted(nodes, self.v[segments])
+        nodes, segments, u, v = self._around(site, limit_m)
         size = len(nodes)
-        inside = (u < size) & (v < size)
-        inside[inside] = (nodes[u[inside]] == self.u[segments[inside]]) & (
-            nodes[v[inside]] == self.v[segments[inside]]
-        )
-        segments, u, v = segments[inside], u[inside], v[inside]
 
         # Snapped spots become extra nodes that cut their segment into pieces.
         spots = [origin, *ends]
@@ -158,6 +209,16 @@ class WalkNetwork:
             path.append(site)
             walks.append(Walk(meters, path[::-1]))
         return origin, walks
+
+
+def _fill_blocks(shape):
+    parts = [
+        shapely.Polygon(
+            part.exterior, [h for h in part.interiors if shapely.Polygon(h).area > BLOCK_M2]
+        )
+        for part in shapely.get_parts(shape)
+    ]
+    return shapely.union_all(parts)
 
 
 def _shortest_links(rows, cols, lengths, total: int) -> csr_array:
