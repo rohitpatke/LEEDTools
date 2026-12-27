@@ -1,0 +1,270 @@
+"""Counts trips: one direction and one stop per route, on one weekday and one weekend day."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import duckdb
+
+from .config import Feed, Rules, Settings, Version
+from .scoring import RouteTrips, Score, score
+
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+WEEKDAYS, WEEKEND = range(5), range(5, 7)
+
+
+@dataclass(frozen=True)
+class NearbyStop:
+    """A stop to consider. distance_mi is None when the caller has not measured it."""
+
+    feed: str
+    station_id: str
+    distance_mi: float | None = None
+
+
+@dataclass(frozen=True)
+class CountedRoute:
+    feed: str
+    agency: str
+    route: str
+    mode: str
+    station_id: str
+    stop_name: str
+    direction_id: str
+    distance_mi: float | None
+    by_day: tuple[int, ...]  # Monday first
+    other_direction_by_day: tuple[int, ...] | None
+    departures: dict[int, tuple[int, ...]] = field(repr=False)  # day -> seconds after midnight
+
+
+@dataclass(frozen=True)
+class Excluded:
+    feed: str
+    agency: str
+    route: str
+    station_id: str
+    stop_name: str
+    distance_mi: float | None
+    reason: str
+
+
+@dataclass(frozen=True)
+class Result:
+    version: Version
+    weekday: int
+    weekend_day: int
+    totals_by_day: tuple[int, ...]
+    routes: list[CountedRoute]
+    excluded: list[Excluded]
+    score: Score
+
+
+@dataclass
+class _Option:
+    """One route in one direction at one stop."""
+
+    stop: NearbyStop
+    direction: str
+    stop_name: str
+    times: dict[int, list[int]] = field(default_factory=lambda: defaultdict(list))
+    serves_riders: bool = False
+
+    @property
+    def by_day(self) -> tuple[int, ...]:
+        return tuple(len(self.times.get(d, ())) for d in range(7))
+
+    def rank(self) -> tuple:
+        """More weekday trips, then more weekend trips, then closer, then a stable order."""
+        days = self.by_day
+        near = self.stop.distance_mi if self.stop.distance_mi is not None else 0.0
+        return (
+            min(days[d] for d in WEEKDAYS),
+            max(days[d] for d in WEEKEND),
+            -near,
+            self.stop.station_id,
+            self.direction,
+        )
+
+
+def _route_identity(route_id: str, name: str, mode: str, feed: Feed, settings: Settings):
+    """Which route a GTFS route_id counts toward, its display name and its mode."""
+    is_sbs = bool(feed.sbs_suffix) and route_id.endswith(feed.sbs_suffix)
+    if is_sbs:
+        mode = settings.sbs_mode.value
+        # As BRT it has its own distance limit, so it cannot share a stop with the local bus.
+        if settings.merge_sbs_with_local.value and mode == "bus":
+            local = route_id.removesuffix(feed.sbs_suffix)
+            return local, local, mode
+        return route_id, name, mode
+    if settings.merge_express_variants.value and route_id in feed.express_variants:
+        base = feed.express_variants[route_id]
+        return base, base, mode
+    return route_id, name, mode
+
+
+def _read(folder: Path, stations: list[str]) -> list[tuple]:
+    con = duckdb.connect()
+    try:
+        con.execute("SET allowed_directories = ?", [[f"{folder}/"]])
+        con.execute("SET enable_external_access = false")
+        return con.execute(
+            """
+            SELECT d.station_id, s.stop_name, d.route_id, r.route_name, r.mode, d.direction_id,
+                   d.dow, d.secs, d.boardable, d.serves_riders, count(DISTINCT d.trip_id) AS trips
+            FROM read_parquet(?) AS d
+            JOIN read_parquet(?) AS r ON r.route_id = d.route_id
+            JOIN read_parquet(?) AS s ON s.station_id = d.station_id
+            WHERE d.station_id IN (SELECT unnest(?::VARCHAR[]))
+            GROUP BY ALL ORDER BY ALL""",
+            [
+                str(folder / "departures.parquet"),
+                str(folder / "routes.parquet"),
+                str(folder / "stops.parquet"),
+                stations,
+            ],
+        ).fetchall()
+    finally:
+        con.close()
+
+
+def _pick(by_direction: Mapping[str, list[_Option]], settings: Settings) -> _Option | None:
+    """The best stop in each direction, then the direction the settings ask for."""
+    best = [max(options, key=_Option.rank) for options in by_direction.values()]
+    best = [option for option in best if any(option.by_day)]
+    if not best:
+        return None
+    choose = min if settings.direction_choice.value == "lower" else max
+    return choose(best, key=lambda o: (o.rank()[:2], o.direction))
+
+
+def count(
+    stops: Iterable[NearbyStop],
+    folders: Mapping[str, Path],
+    feeds: Mapping[str, Feed],
+    version: Version,
+    rules: Rules,
+    settings: Settings,
+) -> Result:
+    stations: dict[str, dict[str, NearbyStop]] = defaultdict(dict)
+    for stop in stops:
+        if stop.feed not in folders:
+            raise ValueError(f"feed not loaded: {stop.feed}")
+        stations[stop.feed][stop.station_id] = stop
+
+    # (feed, route) -> direction -> stop -> option
+    grouped: dict[tuple, dict[str, dict[str, _Option]]] = defaultdict(lambda: defaultdict(dict))
+    excluded: dict[tuple, Excluded] = {}
+    for feed_id, wanted in stations.items():
+        feed = feeds[feed_id]
+        for (
+            station_id,
+            stop_name,
+            route_id,
+            route_name,
+            mode,
+            direction,
+            day,
+            secs,
+            boardable,
+            serves_riders,
+            trips,
+        ) in _read(folders[feed_id], sorted(wanted)):
+            key, name, mode = _route_identity(route_id, route_name, mode, feed, settings)
+            stop = wanted[station_id]
+            limit = rules.distance_limits_mi[mode]
+            if stop.distance_mi is not None and stop.distance_mi > limit:
+                excluded[feed_id, key, station_id] = Excluded(
+                    feed_id,
+                    feed.agency,
+                    name,
+                    station_id,
+                    stop_name,
+                    stop.distance_mi,
+                    f"farther than {limit} mi",
+                )
+                continue
+            option = grouped[feed_id, key, name, mode][direction].setdefault(
+                station_id, _Option(stop, direction, stop_name)
+            )
+            option.serves_riders |= serves_riders
+            if boardable or (serves_riders and not settings.count_requires_boarding.value):
+                option.times[day].append(secs)
+                if not settings.collapse_identical_departures.value:
+                    option.times[day].extend([secs] * (trips - 1))
+
+    rule = rules.versions[version]
+    counted: list[CountedRoute] = []
+    for (feed_id, key, name, mode), directions in grouped.items():
+        agency = feeds[feed_id].agency
+        options = [o for by_stop in directions.values() for o in by_stop.values()]
+        for option in options:
+            if settings.collapse_identical_departures.value:
+                option.times = {d: sorted(set(t)) for d, t in option.times.items()}
+
+        def leave_out(
+            option: _Option, reason: str, feed_id=feed_id, key=key, name=name, agency=agency
+        ) -> None:
+            excluded.setdefault(
+                (feed_id, key, option.stop.station_id),
+                Excluded(
+                    feed_id,
+                    agency,
+                    name,
+                    option.stop.station_id,
+                    option.stop_name,
+                    option.stop.distance_mi,
+                    reason,
+                ),
+            )
+
+        paired = len({o.direction for o in options if o.serves_riders}) == 2
+        if rule.requires_paired_service and not paired:
+            for option in options:
+                leave_out(option, "no service in both directions within the distance limit")
+            continue
+        picked = _pick({d: list(s.values()) for d, s in directions.items()}, settings)
+        if picked is None:
+            for option in options:
+                leave_out(option, "riders cannot board here (drop-off only or last stop)")
+            continue
+        others = [
+            max(s.values(), key=_Option.rank)
+            for d, s in directions.items()
+            if d != picked.direction
+        ]
+        counted.append(
+            CountedRoute(
+                feed=feed_id,
+                agency=agency,
+                route=name,
+                mode=mode,
+                station_id=picked.stop.station_id,
+                stop_name=picked.stop_name,
+                direction_id=picked.direction,
+                distance_mi=picked.stop.distance_mi,
+                by_day=picked.by_day,
+                other_direction_by_day=others[0].by_day if others else None,
+                departures={d: tuple(t) for d, t in sorted(picked.times.items())},
+            )
+        )
+        for option in options:
+            if option.stop.station_id != picked.stop.station_id:
+                leave_out(option, f"route {name} is already counted at {picked.stop_name}")
+
+    counted.sort(key=lambda r: (r.mode, r.agency, r.route))
+    totals = tuple(sum(r.by_day[d] for r in counted) for d in range(7))
+    weekday = min(WEEKDAYS, key=lambda d: totals[d])
+    weekend_day = max(WEEKEND, key=lambda d: totals[d])
+    trips = [RouteTrips(r.mode, r.by_day[weekday], r.by_day[weekend_day]) for r in counted]
+    return Result(
+        version=version,
+        weekday=weekday,
+        weekend_day=weekend_day,
+        totals_by_day=totals,
+        routes=counted,
+        excluded=sorted(excluded.values(), key=lambda e: (e.agency, e.route, e.stop_name)),
+        score=score(trips, version, rules, settings),
+    )

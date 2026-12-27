@@ -1,0 +1,38 @@
+# Choices the LEED text or the transit data leave open. Each has a conservative
+# default (never the option that scores higher) and is listed on every result.
+direction_choice:
+  value: lower
+  options: [lower, higher]
+  why: "LEED counts one direction per route but does not say which. 'lower' uses the direction with fewer trips."
+merge_sbs_with_local:
+  value: true
+  options: [true, false]
+  why: "Select Bus Service and the local bus with the same number (M15 and M15-SBS) are treated as one route, so only one stop is counted."
+merge_express_variants:
+  value: true
+  options: [true, false]
+  why: "Diamond express trains (6X, 7X, FX) are treated as part of the 6, 7 and F."
+sbs_mode:
+  value: bus
+  options: [bus, brt]
+  why: "Select Bus Service counts as ordinary bus (0.25 mi) unless set to bus rapid transit (0.5 mi)."
+staten_island_railway_is_commuter_rail:
+  value: false
+  options: [true, false]
+  why: "Affects only the v4 commuter-rail/ferry table. As rapid rail it must meet the higher main table."
+commuter_only_table_is_exclusive:
+  value: true
+  options: [true, false]
+  why: "v4 sites served only by commuter rail or ferry are scored on that table alone, which tops out at 3 points."
+collapse_identical_departures:
+  value: true
+  options: [true, false]
+  why: "Two vehicles on one route leaving the same stop at the same second count as one trip."
+count_requires_boarding:
+  value: true
+  options: [true, false]
+  why: "Drop-off-only stops and the last stop of a trip are not counted, because riders cannot board there."
+bonus_requires_weekday_and_weekend:
+  value: true
+  options: [true, false]
+  why: "v4 extra point: no route may exceed 60% of the earned tier's weekday level or its weekend level."

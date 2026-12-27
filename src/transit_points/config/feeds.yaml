@@ -1,0 +1,74 @@
+limits:
+  max_download_mb: 150
+  max_unzipped_mb: 1500
+  max_file_mb: 1200
+  connect_timeout_s: 15
+  read_timeout_s: 60
+  total_timeout_s: 600
+  # A new feed with less than this share of the last good copy's trips is rejected.
+  min_trips_vs_last_good: 0.5
+  # A week is unrepresentative if any day is this far from that weekday's median trips.
+  max_day_deviation: 0.10
+
+allowed_hosts:
+  rrgtfsfeeds.s3.amazonaws.com: [https]
+  www.nyc.gov: [https]
+  # NYC Ferry publishes its feed over plain HTTP only.
+  nycferry.connexionz.net: [http, https]
+
+# route_types maps GTFS route_type to a mode. Types not listed are excluded.
+feeds:
+  mta_subway:
+    agency: "MTA Subway and Staten Island Railway"
+    url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip"
+    route_types: {"1": subway, "2": rapid_rail}
+    express_variants: {"6X": "6", "7X": "7", "FX": "F"}
+  lirr:
+    agency: "Long Island Rail Road"
+    url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfslirr.zip"
+    route_types: {"2": commuter_rail}
+  mnr:
+    agency: "Metro-North Railroad"
+    url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfsmnr.zip"
+    route_types: {"2": commuter_rail}
+  bus_bronx: &nyct_bus
+    agency: "MTA Bus, Bronx"
+    url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_bx.zip"
+    route_types: {"3": bus}      # 711 = temporary subway shuttle buses, excluded
+    sbs_suffix: "+"
+  bus_brooklyn:
+    <<: *nyct_bus
+    agency: "MTA Bus, Brooklyn"
+    url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_b.zip"
+  bus_manhattan:
+    <<: *nyct_bus
+    agency: "MTA Bus, Manhattan"
+    url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_m.zip"
+  bus_queens:
+    <<: *nyct_bus
+    agency: "MTA Bus, Queens"
+    url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_q.zip"
+  bus_staten_island:
+    <<: *nyct_bus
+    agency: "MTA Bus, Staten Island"
+    url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_si.zip"
+  bus_mta_company:
+    <<: *nyct_bus
+    agency: "MTA Bus Company"
+    url: "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_busco.zip"
+  nyc_ferry:
+    agency: "NYC Ferry"
+    url: "http://nycferry.connexionz.net/rtt/public/resource/gtfs.zip"
+    route_types: {"4": ferry}
+  si_ferry:
+    agency: "Staten Island Ferry"
+    url: "https://www.nyc.gov/html/dot/downloads/misc/siferry-gtfs.zip"
+    route_types: {"4": ferry}
+
+# No adapter yet. Listed as a warning on every result.
+not_loaded:
+  - "PATH"
+  - "NJ Transit bus and rail"
+  - "Roosevelt Island Tram"
+  - "Westchester Bee-Line buses"
+  - "Nassau NICE buses"

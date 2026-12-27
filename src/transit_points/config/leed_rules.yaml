@@ -1,0 +1,61 @@
+# LEED BD+C: New Construction transit rules, kept out of the code on purpose.
+# Bump rules_version whenever a value changes; it is printed on every result.
+rules_version: "2026.12-1"
+verify_note: "verify against the official USGBC rating system"
+
+# Walking distance limits, in miles, from a functional entry.
+distance_limits_mi:
+  bus: 0.25
+  streetcar: 0.25
+  informal_transit: 0.25
+  brt: 0.5
+  subway: 0.5            # passenger rail
+  rapid_rail: 0.5        # passenger rail (Staten Island Railway)
+  commuter_rail: 0.5     # passenger rail
+  ferry: 0.5
+
+versions:
+  v4:
+    label: "LEED v4"
+    credit: "LT Access to Quality Transit"
+    requires_paired_service: true
+    weekday_weekend_basis: "assumption"
+    tiers:
+      - {weekday: 72, weekend: 40, points: 1, verify: "verify against the official USGBC rating system"}
+      - {weekday: 144, weekend: 108, points: 3, verify: "verify against the official USGBC rating system"}
+      - {weekday: 360, weekend: 216, points: 5, verify: "verify against the official USGBC rating system"}
+    # Used only when commuter rail or ferry is the only service at the site.
+    commuter_only_tiers:
+      - {weekday: 24, weekend: 6, points: 1, verify: "verify against the official USGBC rating system"}
+      - {weekday: 40, weekend: 8, points: 2, verify: "verify against the official USGBC rating system"}
+      - {weekday: 60, weekend: 12, points: 3, verify: "verify against the official USGBC rating system"}
+    route_diversity_bonus:
+      points: 1
+      min_routes: 2
+      max_share_of_required_level: 0.60
+      verify: "verify against the official USGBC rating system"
+  v4.1:
+    label: "LEED v4.1"
+    credit: "LT Access to Quality Transit"
+    requires_paired_service: false
+    weekday_weekend_basis: "assumption"
+    tiers:
+      - {weekday: 72, weekend: 30, points: 1, verify: "verify against the official USGBC rating system"}
+      - {weekday: 100, weekend: 70, points: 2, verify: "verify against the official USGBC rating system"}
+      - {weekday: 144, weekend: 108, points: 3, verify: "verify against the official USGBC rating system"}
+      - {weekday: 250, weekend: 160, points: 4, verify: "verify against the official USGBC rating system"}
+      - {weekday: 360, weekend: 216, points: 5, verify: "verify against the official USGBC rating system"}
+  v5:
+    label: "LEED v5"
+    credit: "LT Compact and Connected Development, Option 2: Access to Transit"
+    requires_paired_service: false
+    weekday_weekend_basis: "confirmed"
+    tiers:
+      - {weekday: 72, weekend: 30, points: 1, verify: "verify against the official USGBC rating system"}
+      - {weekday: 132, weekend: 78, points: 2, verify: "verify against the official USGBC rating system"}
+      - {weekday: 160, weekend: 120, points: 3, verify: "verify against the official USGBC rating system"}
+      - {weekday: 360, weekend: 216, points: 4, verify: "verify against the official USGBC rating system"}
+
+out_of_scope:
+  - "Project-sponsored shuttles are not counted."
+  - "Planned (unbuilt) service is not counted."

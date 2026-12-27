@@ -1,0 +1,240 @@
+"""Command line: update the feeds, check their status, count trips."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+from dataclasses import asdict
+from datetime import date
+from pathlib import Path
+
+import duckdb
+
+from .config import load_feeds, load_rules, load_settings
+from .counter import DAYS, NearbyStop, Result, count
+from .store import Store
+
+EARTH_MI = 3958.7613
+PROVISIONAL = (
+    "Distances are straight lines, not walking distances, so this can overcount. "
+    "Walking distances arrive in phase 2."
+)
+
+
+def straight_line_mi(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    a, b = math.radians(lat1), math.radians(lat2)
+    h = (
+        math.sin((b - a) / 2) ** 2
+        + math.cos(a) * math.cos(b) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    )
+    return 2 * EARTH_MI * math.asin(math.sqrt(h))
+
+
+def stops_near(store: Store, lat: float, lon: float, radius_mi: float) -> list[NearbyStop]:
+    found = []
+    for feed_id, folder in store.loaded().items():
+        con = duckdb.connect()
+        rows = con.execute(
+            "SELECT station_id, lat, lon FROM read_parquet(?)", [str(folder / "stops.parquet")]
+        ).fetchall()
+        con.close()
+        for station_id, stop_lat, stop_lon in rows:
+            distance = straight_line_mi(lat, lon, stop_lat, stop_lon)
+            if distance <= radius_mi:
+                found.append(NearbyStop(feed_id, station_id, distance))
+    return found
+
+
+def clock(secs: int) -> str:
+    return f"{secs // 3600:02}:{secs % 3600 // 60:02}"
+
+
+def assumptions(result: Result) -> list[str]:
+    rules, settings = load_rules(), load_settings()
+    rule = rules.versions[result.version]
+    basis = (
+        "confirmed for this version"
+        if rule.weekday_weekend_basis == "confirmed"
+        else "an assumption for this version"
+    )
+    notes = [
+        f"Weekday is the weekday with the fewest trips; weekend is the weekend day with the "
+        f"most ({basis}).",
+        *rules.out_of_scope,
+    ]
+    notes += [f"{name} = {s.value}: {s.why}" for name, s in settings]
+    return notes
+
+
+def print_result(result: Result, store: Store, provisional: bool, times: bool) -> None:
+    rules, s = load_rules(), result.score
+    rule = rules.versions[result.version]
+    weekday, weekend = DAYS[result.weekday], DAYS[result.weekend_day]
+    print(
+        f"{rule.label} ({rule.credit}), estimate only. Rules {rules.rules_version}, "
+        f"{rules.verify_note}."
+    )
+    print(
+        f"\n{s.points} of {s.max_points} points"
+        + (f" ({s.base_points} + {s.bonus_points} for route diversity)" if s.bonus_points else "")
+    )
+    if s.table != "main":
+        print("Scored on the v4 table for sites served only by commuter rail or ferry.")
+    print(f"Weekday trips ({weekday}): {s.weekday}\nWeekend trips ({weekend}): {s.weekend}")
+    if s.next_tier:
+        n = s.next_tier
+        print(
+            f"Next tier ({n.points} points) needs {n.weekday_required}/{n.weekend_required}: "
+            f"{n.weekday_needed} more weekday, {n.weekend_needed} more weekend."
+        )
+    print(
+        "Trips by day: "
+        + ", ".join(f"{d[:3]} {t}" for d, t in zip(DAYS, result.totals_by_day, strict=True))
+    )
+
+    print(
+        f"\n{'Agency':<40}{'Route':<16}{'Stop':<38}{'Dir':<5}{'Miles':<7}{'Wkday':>6}{'Wkend':>6}"
+    )
+    for r in result.routes:
+        miles = "" if r.distance_mi is None else f"{r.distance_mi:.2f}"
+        print(
+            f"{r.agency[:39]:<40}{r.route[:15]:<16}{r.stop_name[:37]:<38}{r.direction_id:<5}"
+            f"{miles:<7}{r.by_day[result.weekday]:>6}{r.by_day[result.weekend_day]:>6}"
+        )
+        if times:
+            for day in (result.weekday, result.weekend_day):
+                print(f"    {DAYS[day]}: " + " ".join(clock(t) for t in r.departures.get(day, ())))
+    print(f"\n{len(result.excluded)} route and stop pairs left out (use --json for reasons).")
+
+    print("\nWarnings")
+    if provisional:
+        print(f"  - {PROVISIONAL}")
+    for note in store.warnings(date.today()):
+        print(f"  - {note}")
+    print("\nAssumptions")
+    for note in assumptions(result):
+        print(f"  - {note}")
+    print("\nData")
+    for feed_id in store.loaded():
+        meta = store.meta(feed_id)
+        print(
+            f"  - {meta['agency']}: downloaded {meta['downloaded_at'][:10]}, "
+            f"week of {meta['week_start']}"
+        )
+
+
+def parse_point(text: str) -> tuple[float, float]:
+    try:
+        lat, lon = (float(part) for part in text.split(","))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("use LAT,LON") from error
+    if not (40.45 <= lat <= 40.95 and -74.30 <= lon <= -73.65):
+        raise argparse.ArgumentTypeError("that point is outside New York City")
+    return lat, lon
+
+
+def parse_stop(text: str) -> NearbyStop:
+    feed, _, station = text.partition(":")
+    if feed not in load_feeds().feeds or not station:
+        raise argparse.ArgumentTypeError("use FEED:STOP_ID, for example mta_subway:631")
+    return NearbyStop(feed, station)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="transit-points", description=__doc__)
+    parser.add_argument("--data", type=Path, default=Path(os.environ.get("DATA_DIR", "data")))
+    commands = parser.add_subparsers(dest="command", required=True)
+    update = commands.add_parser("update", help="download, check and preprocess the feeds")
+    update.add_argument("--feed", action="append", choices=sorted(load_feeds().feeds))
+    commands.add_parser("status", help="show what is loaded")
+    counting = commands.add_parser("count", help="count trips and score them")
+    counting.add_argument("--version", required=True, choices=list(load_rules().versions))
+    where = counting.add_mutually_exclusive_group(required=True)
+    where.add_argument(
+        "--near",
+        type=parse_point,
+        metavar="LAT,LON",
+        help="use stops within a straight-line distance (provisional)",
+    )
+    where.add_argument("--stop", type=parse_stop, action="append", metavar="FEED:STOP_ID")
+    counting.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="change a setting for this run",
+    )
+    counting.add_argument("--times", action="store_true", help="print every departure")
+    counting.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+
+    feeds, rules = load_feeds(), load_rules()
+    store = Store(args.data / "feeds", feeds)
+
+    if args.command == "update":
+        failed = 0
+        for feed_id in args.feed or feeds.feeds:
+            attempt = store.update(feed_id, date.today())
+            failed += not attempt["ok"]
+            meta = store.meta(feed_id)
+            kept = f" Keeping the copy from {meta['downloaded_at'][:10]}." if meta else ""
+            print(
+                f"{feed_id}: ok, week of {meta['week_start']}"
+                if attempt["ok"]
+                else f"{feed_id}: FAILED, {attempt['error']}.{kept}",
+                flush=True,
+            )
+        return 1 if failed else 0
+
+    if args.command == "status":
+        for feed_id in feeds.feeds:
+            meta = store.meta(feed_id)
+            print(
+                f"{feed_id}: "
+                + (
+                    f"downloaded {meta['downloaded_at'][:10]}, covers {meta['coverage_start']} to "
+                    f"{meta['coverage_end']}, week of {meta['week_start']}, "
+                    f"{meta['trips_in_week']} trips"
+                    if meta
+                    else "not loaded"
+                )
+            )
+        return 0
+
+    settings = load_settings()
+    try:
+        changes = dict(item.split("=", 1) for item in args.set)
+        settings = settings.with_values(
+            **{k: {"true": True, "false": False}.get(v, v) for k, v in changes.items()}
+        )
+    except ValueError as error:
+        parser.error(str(error))
+    radius = max(rules.distance_limits_mi.values())
+    stops = stops_near(store, *args.near, radius) if args.near else args.stop
+    folders = store.loaded()
+    if not folders:
+        print("No feeds are loaded. Run: transit-points update", file=sys.stderr)
+        return 2
+    try:
+        result = count(stops, folders, feeds.feeds, args.version, rules, settings)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
+    if args.json:
+        print(
+            json.dumps(
+                asdict(result)
+                | {"warnings": store.warnings(date.today()), "assumptions": assumptions(result)},
+                default=str,
+            )
+        )
+    else:
+        print_result(result, store, bool(args.near), args.times)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

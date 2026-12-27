@@ -1,0 +1,138 @@
+"""Loads and checks the YAML configuration."""
+
+from __future__ import annotations
+
+from functools import cache
+from importlib.resources import files
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Version = Literal["v4", "v4.1", "v5"]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Tier(Strict):
+    weekday: int = Field(gt=0)
+    weekend: int = Field(gt=0)
+    points: int = Field(gt=0)
+    verify: str = Field(min_length=1)
+
+
+class Bonus(Strict):
+    points: int
+    min_routes: int
+    max_share_of_required_level: float
+    verify: str = Field(min_length=1)
+
+
+class VersionRules(Strict):
+    label: str
+    credit: str
+    requires_paired_service: bool
+    weekday_weekend_basis: Literal["confirmed", "assumption"]
+    tiers: list[Tier] = Field(min_length=1)
+    commuter_only_tiers: list[Tier] | None = None
+    route_diversity_bonus: Bonus | None = None
+
+    @model_validator(mode="after")
+    def tiers_increase(self) -> VersionRules:
+        for table in (self.tiers, self.commuter_only_tiers or []):
+            for low, high in zip(table, table[1:], strict=False):
+                if not (
+                    low.weekday < high.weekday
+                    and low.weekend < high.weekend
+                    and low.points < high.points
+                ):
+                    raise ValueError("tiers must increase")
+        return self
+
+
+class Rules(Strict):
+    rules_version: str
+    verify_note: str
+    distance_limits_mi: dict[str, float]
+    versions: dict[Version, VersionRules]
+    out_of_scope: list[str]
+
+
+class Limits(Strict):
+    max_download_mb: int
+    max_unzipped_mb: int
+    max_file_mb: int
+    connect_timeout_s: float
+    read_timeout_s: float
+    total_timeout_s: float
+    min_trips_vs_last_good: float
+    max_day_deviation: float
+
+
+class Feed(Strict):
+    agency: str
+    url: str
+    route_types: dict[str, str]
+    express_variants: dict[str, str] = {}
+    sbs_suffix: str | None = None
+
+
+class Feeds(Strict):
+    limits: Limits
+    allowed_hosts: dict[str, list[Literal["http", "https"]]]
+    feeds: dict[str, Feed]
+    not_loaded: list[str]
+
+
+class Setting(Strict):
+    value: bool | str
+    options: list[bool | str]
+    why: str
+
+    @model_validator(mode="after")
+    def value_is_an_option(self) -> Setting:
+        if self.value not in self.options:
+            raise ValueError(f"{self.value!r} is not one of {self.options}")
+        return self
+
+
+class Settings(Strict):
+    direction_choice: Setting
+    merge_sbs_with_local: Setting
+    merge_express_variants: Setting
+    sbs_mode: Setting
+    staten_island_railway_is_commuter_rail: Setting
+    commuter_only_table_is_exclusive: Setting
+    collapse_identical_departures: Setting
+    count_requires_boarding: Setting
+    bonus_requires_weekday_and_weekend: Setting
+
+    def with_values(self, **values: bool | str) -> Settings:
+        """A copy with some values changed, checked against the allowed options."""
+        data = self.model_dump()
+        for name, value in values.items():
+            if name not in data:
+                raise ValueError(f"unknown setting: {name}")
+            data[name]["value"] = value
+        return Settings.model_validate(data)
+
+
+def _read(name: str) -> dict:
+    return yaml.safe_load(files(__package__).joinpath(name).read_text("utf-8"))
+
+
+@cache
+def load_rules() -> Rules:
+    return Rules.model_validate(_read("leed_rules.yaml"))
+
+
+@cache
+def load_settings() -> Settings:
+    return Settings.model_validate(_read("settings.yaml"))
+
+
+@cache
+def load_feeds() -> Feeds:
+    return Feeds.model_validate(_read("feeds.yaml"))
