@@ -39,6 +39,18 @@ MESSAGES = {
         "Too many requests from your connection.",
         "Wait a minute and try again.",
     ),
+    "result_expired": (
+        "These results have expired.",
+        "Press Calculate again, then download the report.",
+    ),
+    "report_busy": (
+        "Several reports are being made right now.",
+        "Wait a minute and try again.",
+    ),
+    "report_failed": (
+        "We couldn't make the PDF.",
+        "Try again. If it keeps happening, report it to the person who runs this site.",
+    ),
     "invalid_request": (
         "Something in the request isn't valid.",
         "Enter an address, choose a LEED version, and try again.",

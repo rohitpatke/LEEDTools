@@ -280,6 +280,7 @@ class Calculator:
             {
                 "agency": e.agency,
                 "route": e.route,
+                "mode": e.mode,
                 "stop": e.stop_name,
                 "stop_id": e.station_id,
                 "walk_mi": None if e.distance_mi is None else round(e.distance_mi, 3),

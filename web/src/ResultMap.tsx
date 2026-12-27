@@ -15,6 +15,7 @@ import { Protocol } from "pmtiles";
 import { useEffect, useRef, useState } from "react";
 import type { Point, Result } from "./api";
 import { miles } from "./format";
+import { ModeIcon, MODES } from "./ModeIcon";
 import { backgroundLayers, COLORS } from "./mapStyle";
 import type { Theme } from "./theme";
 
@@ -41,16 +42,21 @@ type Props = {
   onRecalculate: (() => void) | null;
 };
 
-type Stop = Point & { name: string; counted: boolean; lines: string[] };
+type Stop = Point & { name: string; mode: string; counted: boolean; lines: string[] };
 
 /** One mark per place. A stop that counts for any route is drawn as counted. */
 function stopsOf(result: Result): Stop[] {
   const stops = new Map<string, Stop>();
-  const at = (p: Point & { stop: string }) => {
+  const at = (p: Point & { stop: string; mode: string }) => {
     const key = `${p.lat},${p.lon}`;
     const known = stops.get(key) ?? {
-      lat: p.lat, lon: p.lon, name: p.stop, counted: false, lines: [],
-    }; // prettier-ignore
+      lat: p.lat,
+      lon: p.lon,
+      name: p.stop,
+      mode: p.mode,
+      counted: false,
+      lines: [],
+    };
     stops.set(key, known);
     return known;
   };
@@ -68,38 +74,30 @@ const points = (stops: Stop[]): GeoJSON.FeatureCollection => ({
   features: stops.map((s) => ({
     type: "Feature",
     geometry: { type: "Point", coordinates: [s.lon, s.lat] },
-    properties: { name: s.name, lines: s.lines.join("\n") },
+    properties: { name: s.name, mode: s.mode, lines: s.lines.join("\n") },
   })),
 });
 
-/** Counted stops are filled circles with a check. Others are hollow squares with a cross. */
-function drawMark(counted: boolean, theme: Theme): ImageData {
+/** Counted stops are large filled circles. Others are small hollow squares. */
+function drawMark(mode: string, counted: boolean, theme: Theme): ImageData {
   const c = COLORS[theme];
-  const size = counted ? 44 : 30;
+  const size = counted ? 56 : 36;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const g = canvas.getContext("2d")!;
-  g.lineCap = "round";
-  g.lineWidth = counted ? 5 : 3;
   g.beginPath();
   if (counted) g.arc(size / 2, size / 2, size / 2 - 3, 0, 2 * Math.PI);
-  else g.rect(3, 3, size - 6, size - 6);
+  else g.rect(2, 2, size - 4, size - 4);
   g.fillStyle = counted ? c.accent : c.plain;
   g.fill();
+  g.lineWidth = counted ? 5 : 3;
   g.strokeStyle = counted ? c.plain : c.muted;
   g.stroke();
-  g.beginPath();
-  if (counted) {
-    g.moveTo(13, 23);
-    g.lineTo(20, 30);
-    g.lineTo(32, 15);
-  } else {
-    g.moveTo(10, 10);
-    g.lineTo(size - 10, size - 10);
-    g.moveTo(size - 10, 10);
-    g.lineTo(10, size - 10);
-  }
-  g.stroke();
+  const icon = counted ? 32 : 24;
+  g.translate((size - icon) / 2, (size - icon) / 2);
+  g.scale(icon / 24, icon / 24);
+  g.fillStyle = counted ? c.plain : c.muted;
+  g.fill(new Path2D(MODES[mode]!.icon), "evenodd");
   return g.getImageData(0, 0, size, size);
 }
 
@@ -187,13 +185,19 @@ function styleFor(result: Result, theme: Theme, mapUrl: string | null, stops: St
         id: "excluded",
         type: "symbol",
         source: "excluded",
-        layout: { "icon-image": "excluded", "icon-allow-overlap": true },
+        layout: {
+          "icon-image": ["concat", "excluded ", ["get", "mode"]],
+          "icon-allow-overlap": true,
+        },
       },
       {
         id: "counted",
         type: "symbol",
         source: "counted",
-        layout: { "icon-image": "counted", "icon-allow-overlap": true },
+        layout: {
+          "icon-image": ["concat", "counted ", ["get", "mode"]],
+          "icon-allow-overlap": true,
+        },
       },
     ],
   } satisfies StyleSpecification;
@@ -285,8 +289,10 @@ export default function ResultMap(props: Props) {
     made.keyboard.disableRotation();
     made.addControl(new NavigationControl({ showCompass: false }));
     made.addControl(new ScaleControl({ unit: "imperial" }));
-    for (const id of ["counted", "excluded"])
-      made.addImage(id, drawMark(id === "counted", theme), { pixelRatio: 2 });
+    for (const mode of new Set(stops.map((s) => s.mode))) {
+      made.addImage(`counted ${mode}`, drawMark(mode, true, theme), { pixelRatio: 2 });
+      made.addImage(`excluded ${mode}`, drawMark(mode, false, theme), { pixelRatio: 2 });
+    }
 
     const bounds = new LngLatBounds();
     const near = result.areas[result.areas.length - 1];
@@ -361,16 +367,14 @@ export default function ResultMap(props: Props) {
           <li>
             <svg viewBox="0 0 22 22" className="key-counted">
               <circle cx="11" cy="11" r="9.5" />
-              <path d="M6.5 11.5 10 15l6-7.5" />
             </svg>
-            Counted stop
+            Counted stop, filled circle
           </li>
           <li>
             <svg viewBox="0 0 22 22" className="key-excluded">
               <rect x="4" y="4" width="14" height="14" />
-              <path d="m7.5 7.5 7 7m0-7-7 7" />
             </svg>
-            Stop not counted
+            Stop not counted, hollow square
           </li>
           <li>
             <svg viewBox="0 0 32 12" className="key-walk">
@@ -394,6 +398,13 @@ export default function ResultMap(props: Props) {
               {far.miles} mile walk: {far.modes.map(mode).join(", ")}
             </li>
           )}
+        </ul>
+        <ul aria-label="Transport types">
+          {[...new Set([...result.routes, ...result.excluded].map((r) => r.mode))].map((id) => (
+            <li key={id}>
+              <ModeIcon mode={id} named={false} /> {MODES[id]!.label}
+            </li>
+          ))}
         </ul>
         <label className="check">
           <input
@@ -440,8 +451,5 @@ export default function ResultMap(props: Props) {
 }
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
-const MODES: Record<string, string> = {
-  brt: "bus rapid transit",
-  rapid_rail: "Staten Island Railway",
-};
-const mode = (id: string) => MODES[id] ?? id.replaceAll("_", " ");
+const mode = (id: string) =>
+  id === "rapid_rail" ? MODES[id]!.label : MODES[id]!.label.toLowerCase();

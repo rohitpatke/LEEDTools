@@ -48,6 +48,7 @@ class Excluded:
     feed: str
     agency: str
     route: str
+    mode: str
     station_id: str
     stop_name: str
     distance_mi: float | None
@@ -200,6 +201,7 @@ def count(
                     feed_id,
                     feed.agency,
                     name,
+                    mode,
                     station_id,
                     stop_name,
                     stop.distance_mi,
@@ -225,7 +227,13 @@ def count(
                 option.times = {d: sorted(set(t)) for d, t in option.times.items()}
 
         def leave_out(
-            option: _Option, reason: str, feed_id=feed_id, key=key, name=name, agency=agency
+            option: _Option,
+            reason: str,
+            feed_id=feed_id,
+            key=key,
+            name=name,
+            agency=agency,
+            mode=mode,
         ) -> None:
             excluded.setdefault(
                 (feed_id, key, option.stop.station_id),
@@ -233,6 +241,7 @@ def count(
                     feed_id,
                     agency,
                     name,
+                    mode,
                     option.stop.station_id,
                     option.stop_name,
                     option.stop.distance_mi,

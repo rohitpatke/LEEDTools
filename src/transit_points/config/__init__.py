@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from functools import cache
 from importlib.resources import files
 from typing import Literal
@@ -192,3 +193,9 @@ def load_feeds() -> Feeds:
 @cache
 def load_places() -> Places:
     return Places.model_validate(_read("places.yaml"))
+
+
+@cache
+def load_modes() -> dict[str, dict[str, str]]:
+    """Names and icons of the transport types, shared with the web page."""
+    return json.loads(files(__package__).joinpath("modes.json").read_text("utf-8"))

@@ -35,6 +35,7 @@ export type Route = Point & {
 export type Excluded = Point & {
   agency: string;
   route: string;
+  mode: string;
   stop: string;
   stop_id: string;
   walk_mi: number | null;
@@ -125,6 +126,17 @@ async function post(url: string, body: unknown, signal?: AbortSignal): Promise<R
   if (response.ok) return response;
   const detail = (await response.json().catch(() => null)) as { error?: Problem } | null;
   throw new Failure(detail?.error ?? OFFLINE);
+}
+
+/** The server makes the PDF from its own stored copy of the result, so only the id is sent. */
+export async function report(resultId: string): Promise<{ file: Blob; name: string }> {
+  const response = await post("/api/report", { result_id: resultId });
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+  try {
+    return { file: await response.blob(), name: name ?? "transit-estimate.pdf" };
+  } catch {
+    throw new Failure(OFFLINE);
+  }
 }
 
 export async function getConfig(): Promise<Config> {

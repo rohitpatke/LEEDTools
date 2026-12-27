@@ -483,6 +483,14 @@ summary:hover {
   }
 }
 
+.mode {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+  fill: currentColor;
+  vertical-align: -0.2em;
+}
+
 /* Map */
 .map {
   height: min(70vh, 30rem);
@@ -564,11 +572,11 @@ summary:hover {
   fill: none;
   stroke-width: 2;
 }
+.legend .mode {
+  fill: currentColor;
+}
 .key-counted circle {
   fill: var(--accent);
-}
-.key-counted path {
-  stroke: var(--on-accent);
 }
 .key-excluded {
   stroke: var(--muted);

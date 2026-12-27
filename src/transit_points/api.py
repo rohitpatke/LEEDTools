@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from .errors import describe
 from .geocode import GeocodeError
+from .report import Busy, Renderer, ReportError
 from .service import CalculationError, Calculator
 
 MAX_BODY_BYTES = 4096
@@ -87,6 +88,11 @@ class CalculateBody(Body):
         if (self.address is None) == (self.place_id is None):
             raise ValueError("send either address or place_id")
         return self
+
+
+class ReportBody(Body):
+    # Only the id. Scores or text sent by the page would never be used.
+    result_id: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
 
 
 class RateLimiter:
@@ -172,6 +178,7 @@ def create_app(
     calculator: Calculator | None = None,
     limits: dict[str, int] | None = None,
     web_dir: Path | None = None,
+    renderer: Renderer | None = None,
 ) -> FastAPI:
     # httpx logs full URLs, and the address search has the address in its URL.
     for noisy in ("httpx", "httpcore"):
@@ -181,7 +188,8 @@ def create_app(
         title="NYC Transit Points Estimator", docs_url=None, redoc_url=None, openapi_url=None
     )
     app.state.calculator = calculator or Calculator(Path(os.environ.get("DATA_DIR", "data")))
-    per_minute = {"suggest": 90, "calculate": 12} | (limits or {})
+    app.state.renderer = renderer or Renderer()
+    per_minute = {"suggest": 90, "calculate": 12, "report": 6} | (limits or {})
     app.state.limiters = {name: RateLimiter(n) for name, n in per_minute.items()}
     app.add_middleware(LimitBody)
 
@@ -272,6 +280,24 @@ def create_app(
                 yield json.dumps({"error": describe("unexpected")}) + "\n"
 
         return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+    @app.post("/api/report", dependencies=[Depends(_limit("report"))])
+    def report(body: ReportBody) -> Response:
+        """The PDF, made from the stored result. The id is in the body to keep it out of logs."""
+        calc = app.state.calculator
+        result = calc.results.get(body.result_id)
+        if result is None:
+            return JSONResponse({"error": describe("result_expired")}, 404)
+        try:
+            pdf = app.state.renderer.render(result, calc.place_store.map_file())
+        except Busy:
+            return JSONResponse({"error": describe("report_busy")}, 503, {"Retry-After": "60"})
+        except ReportError as error:
+            log.error("report failed: %s", error)
+            return JSONResponse({"error": describe("report_failed")}, 500)
+        name = f"leed-{result['version']}-transit-estimate.pdf"
+        disposition = {"Content-Disposition": f'attachment; filename="{name}"'}
+        return Response(pdf, media_type="application/pdf", headers=disposition)
 
     web_dir = web_dir or Path(os.environ.get("WEB_DIR", WEB_DIR))
     if web_dir.is_dir():

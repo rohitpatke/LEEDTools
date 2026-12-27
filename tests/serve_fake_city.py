@@ -23,7 +23,7 @@ def main() -> None:
                 time.sleep(STEP_S)
 
         calculator.run = slowly
-        app = create_app(calculator, {"suggest": 10_000, "calculate": 10_000})
+        app = create_app(calculator, dict.fromkeys(("suggest", "calculate", "report"), 10_000))
         uvicorn.run(app, host="127.0.0.1", port=8765, access_log=False, log_level="warning")
 
 

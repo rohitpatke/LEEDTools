@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 
 const ADDRESS = "10 Test Street, Manhattan, NY 10001";
 const SECTIONS = ["Score", "Map", "Routes", "Assumptions", "Schedules", "Download"];
@@ -69,7 +70,8 @@ test("full flow", async ({ page, context }) => {
   await expect(rows.first()).toContainText("80");
   await expect(page.getByText(/PATH/).first()).toBeVisible();
   await expect(page.locator(".map canvas")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Download PDF" })).toBeDisabled();
+  await expect(page.getByRole("img", { name: "Subway" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download PDF" })).toBeEnabled();
 
   expect(outside).toEqual([]);
   expect(errors).toEqual([]);
@@ -213,7 +215,7 @@ for (const [address, message] of [
   test(`error: ${message}`, async ({ page }) => {
     await fill(page, address);
     await calculate(page).click();
-    await expect(page.getByRole("alert")).toContainText(message);
+    await expect(page.locator("form").getByRole("alert")).toContainText(message);
     await expect(problem(page).locator("p").last()).not.toBeEmpty();
     await expect(page.getByRole("navigation")).toHaveCount(0);
   });
@@ -246,7 +248,7 @@ for (const [name, status, body, message] of [
       route.fulfill({ status, body: body ? JSON.stringify({ error: body }) : "oops" }),
     );
     await calculate(page).click();
-    await expect(page.getByRole("alert")).toContainText(message);
+    await expect(page.locator("form").getByRole("alert")).toContainText(message);
     await expect(score(page)).toHaveText("Score 1 of 4 points");
   });
 }
@@ -255,7 +257,9 @@ test("a broken connection mid-way is reported", async ({ page }) => {
   await fill(page, "10 TEST STREET");
   await page.route("**/api/calculate", (route) => route.fulfill({ body: '{"step":"locating"}\n' }));
   await calculate(page).click();
-  await expect(page.getByRole("alert")).toContainText("We couldn't reach the server.");
+  await expect(page.locator("form").getByRole("alert")).toContainText(
+    "We couldn't reach the server.",
+  );
   await expect(calculate(page)).toBeEnabled();
 });
 
@@ -306,4 +310,63 @@ test("fits a 320 pixel wide screen, as when zoomed to 400%", async ({ page }) =>
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(extra).toBe(0);
+});
+
+/** The text of a PDF, read by the project's own Python so no extra package is needed. */
+const READ_PDF = `
+import sys
+from pypdf import PdfReader
+print(" ".join(" ".join(p.extract_text() for p in PdfReader(sys.argv[1]).pages).split()))
+`;
+
+// Text extraction drops some spaces between blocks.
+const squash = (text: string) => text.replace(/\s/g, "");
+
+test("the PDF has the same totals as the screen", async ({ page }) => {
+  await results(page);
+  const numbers = await page.locator(".facts dd:nth-of-type(1)").allTextContents();
+  const total = await page.locator("#routes ~ table tfoot td").allTextContents();
+  const rows = await page
+    .locator("#routes ~ table tbody tr")
+    .evaluateAll((all) =>
+      all.map((row) => [...row.children].slice(-3).map((cell) => cell.textContent!.trim())),
+    );
+  const points = (await score(page).textContent())!.replace("Score ", "");
+
+  const waiting = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download PDF" }).click();
+  const download = await waiting;
+  expect(download.suggestedFilename()).toBe("leed-v5-transit-estimate.pdf");
+  await expect(page.getByText("The PDF has been downloaded.")).toBeVisible();
+
+  const text = execFileSync("uv", ["run", "python", "-c", READ_PDF, await download.path()], {
+    cwd: "..",
+    encoding: "utf8",
+  });
+  expect(squash(text)).toContain(squash(points));
+  expect(squash(text)).toContain(squash(`Weekday trips ${numbers[0]} `));
+  expect(squash(text)).toContain(squash(`Weekend trips ${numbers[1]} `));
+  expect(squash(text)).toContain(squash(`Margin to next tier ${numbers[2]} `));
+  expect(squash(text)).toContain(squash(`Total trips ${total.join(" ")}`));
+  expect(rows).toHaveLength(2);
+  for (const row of rows) expect(squash(text)).toContain(squash(row.join(" ")));
+});
+
+test("an expired result explains what to do", async ({ page }) => {
+  await results(page);
+  await page.route("**/api/report", (route) =>
+    route.fulfill({
+      status: 404,
+      json: {
+        error: {
+          code: "result_expired",
+          message: "These results have expired.",
+          next_step: "Press Calculate again, then download the report.",
+        },
+      },
+    }),
+  );
+  await page.getByRole("button", { name: "Download PDF" }).click();
+  await expect(page.locator("#download ~ [role=alert]")).toContainText("expired");
+  await accessible(page);
 });

@@ -4,12 +4,14 @@ Estimates LEED BD+C: New Construction transit points for a New York City address
 **Estimate only. Not affiliated with, or endorsed by, USGBC or the MTA.** Check every threshold
 against the official USGBC rating system.
 
-**Status: phase 3 of 5.** The data pipeline, scoring API and web page work. The PDF report and the
-deployment guide come in later phases.
+**Status: phase 4 of 5.** The data pipeline, scoring API, web page and PDF report work. The
+deployment guide comes in the next phase.
 
 ## Try it
 
 Needs [uv](https://docs.astral.sh/uv/), and Node.js 22 or later for the web page.
+The PDF report also needs [Pango](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html),
+for example `apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0`.
 
 ```sh
 uv sync
@@ -36,6 +38,7 @@ Then open http://127.0.0.1:8000. Keep it to one worker: results and rate limits 
 | --- | --- |
 | `GET /api/health` | Says whether the server is up and has data |
 | `GET /api/config` | LEED versions and the map address |
+| `POST /api/report` | The PDF for a result, given only its id |
 | `GET /tiles/nyc.pmtiles` | The background map, read in small ranges |
 | `POST /api/suggest` | Address suggestions |
 | `POST /api/calculate` | Streams progress steps, then the result, one JSON object per line |
@@ -52,6 +55,13 @@ cd web && npx playwright install chromium && npm run build && npm run e2e
 
 They run on a desktop and a phone screen against a made-up city, so they need no downloads. They
 cover the full flow, keyboard use, every error message and automated accessibility checks.
+
+## The PDF report
+
+The report is made from the server's stored result, never from anything the page sends. It is drawn
+in a separate process with limits on time and memory, and that process refuses to load any file or
+web address. Transport icons on the page and in the report come from one file,
+`src/transit_points/config/modes.json`.
 
 ## How walks are measured
 

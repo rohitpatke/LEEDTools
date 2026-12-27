@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState, type MouseEvent, type RefObject } from "react";
-import type { Excluded, Point, Result, Route } from "./api";
+import { Failure, report } from "./api";
+import type { Excluded, Point, Problem, Result, Route } from "./api";
 import { anyDate, byHour, count, dateInWeek, day, miles, plural } from "./format";
+import { ModeIcon } from "./ModeIcon";
 import type { Theme } from "./theme";
 
 const ResultMap = lazy(() => import("./ResultMap"));
@@ -70,20 +72,75 @@ export function Results(props: Props) {
       <Routes result={result} />
       <Assumptions result={result} />
       <Schedules result={result} />
-      <section aria-labelledby="download" className="card">
-        <h2 id="download" tabIndex={-1}>
-          Download
-        </h2>
-        <button type="button" className="primary" disabled aria-describedby="download-note">
-          Download PDF
-        </button>
-        <p className="hint" id="download-note">
-          {stale
-            ? "These results are out of date. Recalculate before downloading."
-            : "The PDF report is not available yet."}
-        </p>
-      </section>
+      <Download resultId={result.result_id} stale={stale} />
     </div>
+  );
+}
+
+function Download({ resultId, stale }: { resultId: string; stale: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [problem, setProblem] = useState<Problem | null>(null);
+
+  useEffect(() => {
+    setMessage("");
+    setProblem(null);
+  }, [resultId, stale]);
+
+  async function download() {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    setMessage("Making the PDF. A site with many routes can take a while.");
+    try {
+      const { file, name } = await report(resultId);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(file);
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      setMessage("The PDF has been downloaded.");
+    } catch (error) {
+      if (!(error instanceof Failure)) throw error;
+      setProblem(error.problem);
+      setMessage("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="download" className="card">
+      <h2 id="download" tabIndex={-1}>
+        Download
+      </h2>
+      <button
+        type="button"
+        className="primary"
+        disabled={stale}
+        aria-disabled={busy || undefined}
+        aria-describedby="download-note"
+        onClick={download}
+      >
+        Download PDF
+      </button>
+      <p className="hint" id="download-note">
+        {stale
+          ? "These results are out of date. Recalculate before downloading."
+          : "The report has the map, score, routes, method and every departure time counted."}
+      </p>
+      <p role="status">{message}</p>
+      <div role="alert">
+        {problem && (
+          <div className="problem">
+            <p>
+              <strong>Problem: {problem.message}</strong>
+            </p>
+            <p>{problem.next_step}</p>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -277,7 +334,9 @@ function Routes({ result }: { result: Result }) {
               <tr role="row" key={`${r.agency} ${r.route}`}>
                 <Cell label="Agency">{r.agency}</Cell>
                 <th role="rowheader" scope="row" data-label="Route">
-                  {r.route}
+                  <span className="route">
+                    <ModeIcon mode={r.mode} /> {r.route}
+                  </span>
                 </th>
                 <Cell label="Stop">
                   {r.stop}
@@ -330,7 +389,9 @@ function ExcludedStops({ excluded }: { excluded: Excluded[] }) {
               <tr role="row" key={i}>
                 <Cell label="Agency">{e.agency}</Cell>
                 <th role="rowheader" scope="row" data-label="Route">
-                  {e.route}
+                  <span className="route">
+                    <ModeIcon mode={e.mode} /> {e.route}
+                  </span>
                 </th>
                 <Cell label="Stop">{e.stop}</Cell>
                 <Cell label="Walk distance" number>
@@ -411,7 +472,8 @@ function Schedule({ route, result }: { route: Route; result: Result }) {
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
-        <strong>{route.route}</strong> from {route.stop} toward {route.direction}
+        <ModeIcon mode={route.mode} /> <strong>{route.route}</strong> from {route.stop} toward{" "}
+        {route.direction}
       </summary>
       {open && (
         <div className="grids">

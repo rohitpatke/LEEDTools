@@ -6,5 +6,6 @@ const server = "http://127.0.0.1:8000";
 export default defineConfig({
   plugins: [react()],
   build: { chunkSizeWarningLimit: 1200, assetsInlineLimit: 0 },
-  server: { proxy: { "/api": server, "/tiles": server } },
+  // The page shares its icon file with the server package.
+  server: { fs: { allow: [".."] }, proxy: { "/api": server, "/tiles": server } },
 });

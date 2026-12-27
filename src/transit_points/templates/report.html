@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LEED transit points estimate, {{ r.address }}</title>
+<meta name="description" content="Estimate only. Not affiliated with USGBC.">
+<style>
+@page {
+  size: letter;
+  margin: 0.85in 0.6in 0.95in;
+  @top-left { content: element(head); width: 100%; vertical-align: bottom; padding-bottom: 8pt; }
+  @bottom-left { content: element(foot); width: 100%; vertical-align: top; padding-top: 6pt; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 9.5pt/1.4 Inter, "DejaVu Sans", "Liberation Sans", sans-serif; color: #1c1f22; font-variant-numeric: tabular-nums; }
+.head { position: running(head); font-size: 8pt; border-bottom: .75pt solid #767c82; padding-bottom: 4pt; }
+.head b { float: right; }
+.foot { position: running(foot); font-size: 6.5pt; line-height: 1.35; color: #4a4f54; border-top: .75pt solid #767c82; padding-top: 4pt; }
+.foot p { margin: 0; }
+.pages { float: right; }
+.pages::after { content: "Page " counter(page) " of " counter(pages); }
+h1 { font-size: 17pt; line-height: 1.2; margin: 0; }
+h2 { font-size: 14pt; margin: 0 0 6pt; line-height: 1.2; }
+h3 { font-size: 10.5pt; margin: 12pt 0 4pt; }
+h1, h2, h3, h4 { break-after: avoid; }
+p { margin: 0 0 6pt; }
+.muted { color: #54595e; }
+.new-page { break-before: page; }
+.map { margin: 8pt 0 6pt; }
+.map svg { display: block; font-family: Inter, "DejaVu Sans", "Liberation Sans", sans-serif; }
+.legend { list-style: none; margin: 0; padding: 0; font-size: 8pt; line-height: 13pt; }
+.legend li { display: inline-block; margin-right: 11pt; white-space: nowrap; }
+.legend svg, .icon { vertical-align: -2pt; }
+.points { font-size: 40pt; font-weight: 700; color: #0b5c8a; line-height: 1.1; }
+.points small { font-size: 17pt; color: #1c1f22; }
+.facts { margin: 10pt 0; }
+.facts td { border: 0; padding: 0 12pt 0 0; width: 33%; }
+.facts b { display: block; }
+.facts .big { display: block; font-size: 19pt; line-height: 1.25; }
+table { border-collapse: collapse; width: 100%; }
+caption { text-align: left; color: #54595e; padding-bottom: 4pt; }
+th, td { text-align: left; vertical-align: top; padding: 3pt 5pt 3pt 0; border-top: .5pt solid #d5d9dc; }
+thead th { border-top: 0; vertical-align: bottom; }
+tr { break-inside: avoid; }
+.number { text-align: right; white-space: nowrap; }
+.earned > * { background: #e8f1f6; font-weight: 700; }
+.tiers { width: 62%; }
+.routes, .left-out, .sources { font-size: 8pt; line-height: 1.3; }
+.routes .total > * { border-top: 1pt solid #1c1f22; font-weight: 700; }
+.key { display: inline-block; background: #1c1f22; color: #fff; font-size: 7pt; font-weight: 700; padding: 0 2.5pt; border-radius: 2pt; }
+li { margin-bottom: 2.5pt; }
+ul, ol { margin: 0; padding-left: 14pt; }
+.legend li { margin-bottom: 0; }
+.schedule { break-inside: avoid; margin-top: 11pt; }
+.schedule h4 { margin: 0; font-size: 9pt; }
+.schedule p { margin: 0 0 2pt; font-size: 7.5pt; }
+.schedule table { font-size: 7pt; line-height: 1.25; table-layout: fixed; }
+.schedule th, .schedule td { padding: .8pt 6pt .8pt 0; }
+.schedule .hour { width: 34pt; }
+</style>
+</head>
+<body>
+<div class="head"><b>Estimate only</b>{{ r.address }} &nbsp;|&nbsp; {{ r.version_label }}</div>
+<div class="foot">
+  <p><span class="pages"></span>Estimate only. Not affiliated with USGBC. Generated {{ generated }}.</p>
+  <p>{{ feeds }}</p>
+</div>
+
+<h1>Transit points estimate</h1>
+<p>{{ r.address }}. {{ r.version_label }} BD+C: New Construction, {{ r.credit }}.
+{% if r.site.pin_moved %}Site pin moved {{ "{:,}".format(r.site.pin_moved_ft) }} feet from the city's address point.{% endif %}</p>
+<div class="map">{{ map }}</div>
+<ul class="legend">
+  <li><svg width="9pt" height="11pt" viewBox="0 0 20 24">{{ Markup(marks.pin(10, 24)) }}</svg> Site, where walks start</li>
+  <li><svg width="13pt" height="11pt" viewBox="0 0 20 18"><circle cx="9" cy="9" r="8" fill="#0b5c8a"/></svg>Counted stop, numbered as in the route table</li>
+  <li><svg width="10pt" height="10pt" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" fill="#fff" stroke="#5c5f63"/></svg> Stop not counted</li>
+  <li><svg width="22pt" height="8pt" viewBox="0 0 22 8"><path d="M1 4h20" stroke="#1c1f22" stroke-width="1.8"/></svg> Walking path</li>
+  {% for a in r.areas|reverse %}
+  <li><svg width="22pt" height="10pt" viewBox="0 0 22 10"><rect x="1" y="1" width="20" height="8" fill="#e8f1f6" stroke="#0b5c8a" stroke-width="1.2"{% if not loop.first %} stroke-dasharray="4 2.5"{% endif %}/></svg> {{ a.miles }} mile walk</li>
+  {% endfor %}
+  {% for m in used_modes %}
+  <li>{{ icon(m, 10) }} {{ modes[m].label }}</li>
+  {% endfor %}
+</ul>
+{% if not has_streets %}<p class="muted">The street background was not available when this report was made.</p>{% endif %}
+
+<section class="new-page">
+<h2>Score summary</h2>
+<div class="points">{{ score.points }} <small>of {{ plural(score.max_points, "point") }}</small></div>
+{% if r.notice %}<p><b>{{ r.notice.message }}</b> {{ r.notice.next_step }}</p>{% endif %}
+<table class="facts"><tr>
+  <td><b>Weekday trips</b><span class="big">{{ "{:,}".format(score.weekday_trips) }}</span><span class="muted">{{ score.weekday }}, the weekday with the fewest</span></td>
+  <td><b>Weekend trips</b><span class="big">{{ "{:,}".format(score.weekend_trips) }}</span><span class="muted">{{ score.weekend_day }}, the weekend day with the most</span></td>
+  <td><b>Margin to next tier</b>
+  {% if score.next_tier %}
+  <span class="big">{{ plural(score.next_tier.points, "point") }}</span><span class="muted">Needs {{ [
+    plural(score.next_tier.weekday_needed, "more weekday trip") if score.next_tier.weekday_needed > 0,
+    plural(score.next_tier.weekend_needed, "more weekend trip") if score.next_tier.weekend_needed > 0,
+  ] | select | join(" and ") }}</span>
+  {% else %}
+  <span class="big">None</span><span class="muted">This is the highest tier</span>
+  {% endif %}</td>
+</tr></table>
+{% if score.bonus_points > 0 %}<p>Includes {{ plural(score.bonus_points, "extra point") }} because no single route supplies more than 60% of the required trips.</p>{% endif %}
+{% if score.table != "main" %}<p>Scored on the table for sites served only by commuter rail or ferry.</p>{% endif %}
+<table class="tiers">
+  <caption>Minimum trips for each tier. Both must be met.</caption>
+  <thead><tr><th scope="col">Points</th><th scope="col">Weekday</th><th scope="col">Weekend</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+  {% for t in r.rules.tiers %}
+  <tr{% if t.points == score.base_points %} class="earned"{% endif %}><th scope="row">{{ t.points }}</th><td>{{ t.weekday }}</td><td>{{ t.weekend }}</td><td>{{ "Met" if t.points < score.base_points else "Your tier" if t.points == score.base_points else "Not met" }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted">{{ r.rules.note[0]|upper }}{{ r.rules.note[1:] }}. Rules file {{ r.rules.version }}.</p>
+<h3>Trips by day</h3>
+<table class="days">
+  <thead><tr>{% for name in r.trips_by_day %}<th scope="col">{{ name }}</th>{% endfor %}</tr></thead>
+  <tbody><tr>{% for n in r.trips_by_day.values() %}<td>{{ "{:,}".format(n) }}</td>{% endfor %}</tr></tbody>
+</table>
+</section>
+
+<section class="new-page">
+<h2>Routes counted</h2>
+{% if r.routes %}
+<table class="routes">
+  <caption>{{ plural(r.routes|length, "route") }}, one stop and one direction each. The number matches the map.</caption>
+  <thead><tr><th scope="col">Map</th><th scope="col">Route</th><th scope="col">Agency</th><th scope="col">Stop</th><th scope="col">Direction</th><th scope="col" class="number">Walk</th><th scope="col" class="number">{{ score.weekday }}</th><th scope="col" class="number">{{ score.weekend_day }}</th></tr></thead>
+  <tbody>
+  {% for x in r.routes %}
+  <tr><td><span class="key">{{ keys[(x.lat, x.lon)] }}</span></td><th scope="row">{{ icon(x.mode) }}&nbsp;{{ x.route }}</th><td>{{ x.agency }}</td><td>{{ x.stop }}{% if x.walk_ends_at != "stop" %}, {{ x.walk_ends_at }}{% endif %}</td><td>{{ x.direction }}</td><td class="number">{{ x.walk_mi|miles }}</td><td class="number">{{ "{:,}".format(x.weekday_trips) }}</td><td class="number">{{ "{:,}".format(x.weekend_trips) }}</td></tr>
+  {% endfor %}
+  <tr class="total"><th scope="row" colspan="6">Total trips</th><td class="number">{{ "{:,}".format(score.weekday_trips) }}</td><td class="number">{{ "{:,}".format(score.weekend_trips) }}</td></tr>
+  </tbody>
+</table>
+{% else %}<p>No route counts for this site.</p>{% endif %}
+
+{% if excluded %}
+<h2 style="margin-top: 20pt">Stops not counted</h2>
+<table class="left-out">
+  <caption>Nearby stops that were left out, closest first, with the reason</caption>
+  <thead><tr><th scope="col">Stop</th><th scope="col">Routes</th><th scope="col">Agency</th><th scope="col" class="number">Walk</th><th scope="col">Reason</th></tr></thead>
+  <tbody>
+  {% for x in excluded %}
+  <tr><th scope="row">{{ x.stop }}</th><td>{{ icon(x.mode) }}&nbsp;{{ x.routes|join(", ") }}</td><td>{{ x.agency }}</td><td class="number">{% if x.walk_mi is none %}No route{% else %}{{ x.walk_mi|miles }}{% endif %}</td><td>{{ x.reason[0]|upper }}{{ x.reason[1:] }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</section>
+
+<section class="new-page">
+<h2>Method</h2>
+<ol>
+  <li>The address is located with NYC GeoSearch. If the pin was moved, the walk starts at the pin.</li>
+  <li>Walks to nearby stops are measured along OpenStreetMap streets and paths, not in a straight line. For subway stations the walk ends at an entrance.</li>
+  <li>A stop is in range within the walking limit for its type:
+  {% for miles in r.distance_limits_mi.values()|unique|sort %}{{ miles }} miles for {% for m, v in r.distance_limits_mi.items() if v == miles %}{{ modes[m].label if m == "rapid_rail" else modes[m].label|lower }}{{ ", " if not loop.last }}{% endfor %}{{ "; " if not loop.last }}{% endfor %}.</li>
+  <li>Each published schedule is reduced to one ordinary week with no holiday. A departure after midnight belongs to the day it happens on.</li>
+  <li>Each route is counted once, at one stop and in one direction.</li>
+  <li>Trips are added up for each day, then compared with the minimum for each tier. The weekday and weekend minimums must both be met.</li>
+</ol>
+<h2 style="margin-top: 16pt">Assumptions</h2>
+<ul>{% for text in r.assumptions %}<li>{{ text }}</li>{% endfor %}</ul>
+{% if r.warnings %}<h2 style="margin-top: 16pt">Warnings</h2>
+<ul>{% for text in r.warnings %}<li>{{ text }}</li>{% endfor %}</ul>{% endif %}
+<h2 style="margin-top: 16pt">Data dates</h2>
+<table class="sources">
+  <thead><tr><th scope="col">Source</th><th scope="col">Downloaded</th><th scope="col">Week counted</th><th scope="col">Schedule ends</th><th scope="col">Published</th></tr></thead>
+  <tbody>
+  {% for d in r.data %}
+  <tr><th scope="row">{{ d.name }}</th><td>{{ d.downloaded|day }}</td><td>{{ d.week_of|day if d.week_of is defined else "Not a schedule" }}</td><td>{{ d.covers_to|day if d.covers_to is defined else "Not a schedule" }}</td><td>{{ (d.published if d.published is defined else none)|any_date }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted" style="margin-top: 8pt">Map and walking data © OpenStreetMap contributors, available under the Open Database License, prepared by BBBike. Schedules from the MTA, NYC Ferry and NYC DOT. Subway entrances from data.ny.gov.</p>
+</section>
+
+{% if r.routes %}
+<section class="new-page">
+<h2>Appendix: departure times</h2>
+<p>Every departure counted, at the counted stop. Each row is an hour, and each number is the minutes past that hour.</p>
+{% for x in r.routes %}
+<div class="schedule">
+  <h4>{{ icon(x.mode, 9) }} {{ x.route }} <span class="muted">{{ x.agency }}</span></h4>
+  <p>From {{ x.stop }} toward {{ x.direction }}. Map number {{ keys[(x.lat, x.lon)] }}.</p>
+  <table>
+    <thead><tr><th scope="col" class="hour">Hour</th><th scope="col">{{ score.weekday }}, {{ service_date(x.agency, score.weekday) }}: {{ plural(x.weekday_trips, "trip") }}</th><th scope="col">{{ score.weekend_day }}, {{ service_date(x.agency, score.weekend_day) }}: {{ plural(x.weekend_trips, "trip") if x.weekend_trips else "no service" }}</th></tr></thead>
+    <tbody>
+    {% for hour, a, b in grid(x.weekday_departures, x.weekend_departures) %}
+    <tr><th scope="row">{{ hour }}</th><td>{{ a }}</td><td>{{ b }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+</section>
+{% endif %}
+</body>
+</html>
