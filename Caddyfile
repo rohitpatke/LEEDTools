@@ -1,5 +1,9 @@
 {
 	admin off
+	# These two would log a visitor's network address with every interrupted request.
+	log {
+		exclude http.handlers.reverse_proxy http.log.error
+	}
 	servers {
 		protocols h1 h2
 		# Slow or oversized requests are dropped here, before they reach the app.
@@ -12,7 +16,7 @@
 	}
 }
 
-# There is no "log" line on purpose: access logs would hold visitors' network addresses.
+# There is no "log" line here on purpose: access logs would hold visitors' network addresses.
 {$SITE_ADDRESS} {
 	encode zstd gzip
 	header -Server

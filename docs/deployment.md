@@ -78,7 +78,7 @@ Then calculate an address you know, and download its PDF.
 - **IPv6 visitors** can share one rate limit too, unless IPv6 is
   [enabled for the Docker network](https://docs.docker.com/engine/daemon/ipv6/).
 - **Logs** hold no addresses that people type. Access logs are off, because they would hold
-  visitors' network addresses. Problem messages from Caddy can still contain one.
+  visitors' network addresses.
 - **If you limit outgoing traffic,** allow these hosts on port 443: `rrgtfsfeeds.s3.amazonaws.com`,
   `www.nyc.gov`, `nycferry.connexionz.net`, `download.bbbike.org`, `data.ny.gov` and
   `geosearch.planninglabs.nyc`, plus Let's Encrypt and ZeroSSL for certificates.
