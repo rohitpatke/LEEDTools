@@ -36,3 +36,7 @@ bonus_requires_weekday_and_weekend:
   value: true
   options: [true, false]
   why: "v4 extra point: no route may exceed 60% of the earned tier's weekday level or its weekend level."
+station_entrances:
+  value: own
+  options: [own, complex]
+  why: "Walks end at an entrance listed for that station itself. 'complex' would accept any entrance of a connected station complex."

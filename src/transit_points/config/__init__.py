@@ -87,6 +87,47 @@ class Feeds(Strict):
     not_loaded: list[str]
 
 
+class Osm(Strict):
+    url: str
+    max_download_mb: int
+    boundary_relation: int
+    buffer_mi: float
+    max_segment_m: float
+    min_component_nodes: int
+    excluded_highways: frozenset[str]
+    excluded_unless_foot: frozenset[str]
+    walkable_foot: frozenset[str]
+
+
+class Entrances(Strict):
+    url: str
+    stations_url: str
+    feed: str
+    max_download_mb: int
+    min_rows: int
+
+
+class Geosearch(Strict):
+    base_url: str
+    timeout_s: float
+    max_response_kb: int
+
+
+class Measuring(Strict):
+    search_mi: float
+    walk_limit_mi: float
+    max_snap_m: float
+    max_pin_move_mi: float
+
+
+class Places(Strict):
+    allowed_hosts: dict[str, list[Literal["http", "https"]]]
+    osm: Osm
+    entrances: Entrances
+    geosearch: Geosearch
+    measuring: Measuring
+
+
 class Setting(Strict):
     value: bool | str
     options: list[bool | str]
@@ -109,6 +150,7 @@ class Settings(Strict):
     collapse_identical_departures: Setting
     count_requires_boarding: Setting
     bonus_requires_weekday_and_weekend: Setting
+    station_entrances: Setting
 
     def with_values(self, **values: bool | str) -> Settings:
         """A copy with some values changed, checked against the allowed options."""
@@ -137,3 +179,8 @@ def load_settings() -> Settings:
 @cache
 def load_feeds() -> Feeds:
     return Feeds.model_validate(_read("feeds.yaml"))
+
+
+@cache
+def load_places() -> Places:
+    return Places.model_validate(_read("places.yaml"))

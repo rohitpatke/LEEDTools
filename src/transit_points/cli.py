@@ -13,14 +13,15 @@ from pathlib import Path
 
 import duckdb
 
-from .config import load_feeds, load_rules, load_settings
+from .config import load_feeds, load_places, load_rules, load_settings
 from .counter import DAYS, NearbyStop, Result, count
+from .places import PlaceStore
 from .store import Store
 
 EARTH_MI = 3958.7613
 PROVISIONAL = (
     "Distances are straight lines, not walking distances, so this can overcount. "
-    "Walking distances arrive in phase 2."
+    "Use the API for walking distances."
 )
 
 
@@ -148,7 +149,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data", type=Path, default=Path(os.environ.get("DATA_DIR", "data")))
     commands = parser.add_subparsers(dest="command", required=True)
     update = commands.add_parser("update", help="download, check and preprocess the feeds")
-    update.add_argument("--feed", action="append", choices=sorted(load_feeds().feeds))
+    update.add_argument(
+        "--only",
+        action="append",
+        choices=[*load_feeds().feeds, "walk", "entrances"],
+        help="update just this source (repeatable)",
+    )
     commands.add_parser("status", help="show what is loaded")
     counting = commands.add_parser("count", help="count trips and score them")
     counting.add_argument("--version", required=True, choices=list(load_rules().versions))
@@ -176,17 +182,23 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "update":
         failed = 0
-        for feed_id in args.feed or feeds.feeds:
-            attempt = store.update(feed_id, date.today())
-            failed += not attempt["ok"]
-            meta = store.meta(feed_id)
-            kept = f" Keeping the copy from {meta['downloaded_at'][:10]}." if meta else ""
-            print(
-                f"{feed_id}: ok, week of {meta['week_start']}"
-                if attempt["ok"]
-                else f"{feed_id}: FAILED, {attempt['error']}.{kept}",
-                flush=True,
-            )
+        today = date.today()
+        places = PlaceStore(args.data / "places", load_places(), feeds.limits)
+        for name in args.only or [*feeds.feeds, "walk", "entrances"]:
+            if name == "walk":
+                slot, attempt = places.walk, places.update_walk(today)
+            elif name == "entrances":
+                slot, attempt = places.entrances, places.update_entrances(today)
+            else:
+                slot, attempt = store.slot(name), store.update(name, today)
+            meta = slot.meta()
+            if attempt["ok"]:
+                detail = f", week of {meta['week_start']}" if "week_start" in meta else ""
+                print(f"{name}: ok{detail}", flush=True)
+            else:
+                failed += 1
+                kept = f" Keeping the copy from {meta['downloaded_at'][:10]}." if meta else ""
+                print(f"{name}: FAILED, {attempt['error']}.{kept}", flush=True)
         return 1 if failed else 0
 
     if args.command == "status":

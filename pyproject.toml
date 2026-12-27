@@ -4,13 +4,30 @@ version = "0.1.0"
 description = "Estimates LEED BD+C New Construction transit points for a New York City address. Not affiliated with USGBC."
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = ["duckdb", "httpx", "pydantic", "pyyaml"]
+dependencies = [
+    "duckdb",
+    "fastapi>=0.168.5",
+    "httpx",
+    "numpy>=2.5.5",
+    "osmium>=4.4.0",
+    "pydantic",
+    "pyyaml",
+    "scipy>=1.18.1",
+    "shapely>=2.2.0",
+    "uvicorn>=0.58.0",
+]
 
 [project.scripts]
 transit-points = "transit_points.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = [
+    "httpx2>=2.18.2",
+    "osmnx>=2.2.0",
+    "pytest",
+    "ruff",
+    "scikit-learn>=1.10.0",
+]
 
 [build-system]
 requires = ["hatchling"]

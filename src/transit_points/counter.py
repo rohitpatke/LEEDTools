@@ -13,6 +13,7 @@ from .config import Feed, Rules, Settings, Version
 from .scoring import RouteTrips, Score, score
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+NO_ROUTE = "no walking route found"
 WEEKDAYS, WEEKEND = range(5), range(5, 7)
 
 
@@ -23,6 +24,7 @@ class NearbyStop:
     feed: str
     station_id: str
     distance_mi: float | None = None
+    reachable: bool = True
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,7 @@ class CountedRoute:
     station_id: str
     stop_name: str
     direction_id: str
+    heading: str
     distance_mi: float | None
     by_day: tuple[int, ...]  # Monday first
     other_direction_by_day: tuple[int, ...] | None
@@ -69,6 +72,7 @@ class _Option:
     stop: NearbyStop
     direction: str
     stop_name: str
+    heading: str
     times: dict[int, list[int]] = field(default_factory=lambda: defaultdict(list))
     serves_riders: bool = False
 
@@ -113,16 +117,20 @@ def _read(folder: Path, stations: list[str]) -> list[tuple]:
         return con.execute(
             """
             SELECT d.station_id, s.stop_name, d.route_id, r.route_name, r.mode, d.direction_id,
+                   h.heading,
                    d.dow, d.secs, d.boardable, d.serves_riders, count(DISTINCT d.trip_id) AS trips
             FROM read_parquet(?) AS d
             JOIN read_parquet(?) AS r ON r.route_id = d.route_id
             JOIN read_parquet(?) AS s ON s.station_id = d.station_id
+            JOIN read_parquet(?) AS h ON h.station_id = d.station_id
+             AND h.route_id = d.route_id AND h.direction_id = d.direction_id
             WHERE d.station_id IN (SELECT unnest(?::VARCHAR[]))
             GROUP BY ALL ORDER BY ALL""",
             [
                 str(folder / "departures.parquet"),
                 str(folder / "routes.parquet"),
                 str(folder / "stops.parquet"),
+                str(folder / "headings.parquet"),
                 stations,
             ],
         ).fetchall()
@@ -166,6 +174,7 @@ def count(
             route_name,
             mode,
             direction,
+            heading,
             day,
             secs,
             boardable,
@@ -175,7 +184,8 @@ def count(
             key, name, mode = _route_identity(route_id, route_name, mode, feed, settings)
             stop = wanted[station_id]
             limit = rules.distance_limits_mi[mode]
-            if stop.distance_mi is not None and stop.distance_mi > limit:
+            too_far = stop.distance_mi is not None and stop.distance_mi > limit
+            if too_far or not stop.reachable:
                 excluded[feed_id, key, station_id] = Excluded(
                     feed_id,
                     feed.agency,
@@ -183,11 +193,11 @@ def count(
                     station_id,
                     stop_name,
                     stop.distance_mi,
-                    f"farther than {limit} mi",
+                    f"farther than {limit} mi" if stop.reachable else NO_ROUTE,
                 )
                 continue
             option = grouped[feed_id, key, name, mode][direction].setdefault(
-                station_id, _Option(stop, direction, stop_name)
+                station_id, _Option(stop, direction, stop_name, heading)
             )
             option.serves_riders |= serves_riders
             if boardable or (serves_riders and not settings.count_requires_boarding.value):
@@ -244,6 +254,7 @@ def count(
                 station_id=picked.stop.station_id,
                 stop_name=picked.stop_name,
                 direction_id=picked.direction,
+                heading=picked.heading,
                 distance_mi=picked.stop.distance_mi,
                 by_day=picked.by_day,
                 other_direction_by_day=others[0].by_day if others else None,

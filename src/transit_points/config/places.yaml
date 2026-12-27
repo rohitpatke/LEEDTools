@@ -1,0 +1,37 @@
+# Walking network, subway entrances and address search.
+allowed_hosts:
+  download.bbbike.org: [https]
+  data.ny.gov: [https]
+  geosearch.planninglabs.nyc: [https]
+
+osm:
+  url: "https://download.bbbike.org/osm/bbbike/NewYork/NewYork.osm.pbf"   # refreshed weekly
+  max_download_mb: 400
+  boundary_relation: 175905     # New York City
+  buffer_mi: 0.6                # keep paths this far outside the city limits
+  max_segment_m: 40             # longer segments are split, which keeps snapping exact
+  min_component_nodes: 200      # smaller disconnected scraps of path are dropped
+  # Ways people cannot be assumed to walk along. Starts from OSMnx's "walk" filter and also
+  # leaves out highways built for cars, unless they are tagged for walking.
+  excluded_highways: [abandoned, bus_guideway, construction, cycleway, motor, motorway,
+    motorway_link, "no", planned, platform, proposed, raceway, razed, rest_area, services]
+  excluded_unless_foot: [trunk, trunk_link, busway, corridor, emergency_bay]
+  walkable_foot: ["yes", designated, permissive]
+
+entrances:
+  url: "https://data.ny.gov/resource/i9wp-a4ja.csv?$limit=20000"     # Subway Entrances and Exits
+  stations_url: "https://data.ny.gov/resource/39hk-dx4f.csv?$limit=5000"  # Subway Stations
+  feed: mta_subway
+  max_download_mb: 10
+  min_rows: 1000
+
+geosearch:
+  base_url: "https://geosearch.planninglabs.nyc/v2"
+  timeout_s: 6
+  max_response_kb: 512
+
+measuring:
+  search_mi: 0.5                # stops farther than this in a straight line are not considered
+  walk_limit_mi: 1.0            # stop measuring beyond this
+  max_snap_m: 150               # farther than this from any path means "no walking route"
+  max_pin_move_mi: 0.25         # the pin must stay near the address

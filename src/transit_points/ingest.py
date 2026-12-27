@@ -11,6 +11,7 @@ from pathlib import Path
 import duckdb
 
 from .config import Feed
+from .slot import InvalidData
 from .weeks import (
     WEEKDAY_FIELDS,
     CalendarException,
@@ -35,7 +36,7 @@ OPTIONAL_COLUMNS = {
     "routes.txt": ("route_short_name", "route_long_name"),
     "stop_times.txt": ("pickup_type", "drop_off_type"),
     "stops.txt": ("parent_station",),
-    "trips.txt": ("direction_id",),
+    "trips.txt": ("direction_id", "trip_headsign"),
     "frequencies.txt": ("exact_times",),
 }
 SAFE_COLUMN = re.compile(r"[A-Za-z0-9_]{1,64}")
@@ -43,7 +44,7 @@ MAX_CALENDAR_DAYS = 3 * 366
 MAX_FREQUENCY_TRIPS = 2_000_000
 
 
-class InvalidFeed(Exception):
+class InvalidFeed(InvalidData):
     pass
 
 
@@ -300,6 +301,9 @@ def _write(con: duckdb.DuckDBPyConnection, out: Path, has_frequencies: bool) -> 
     con.execute(f"""
         CREATE TABLE events AS
         SELECT t.route_id, coalesce(t.direction_id, '0') AS direction_id, t.service_id,
+               coalesce(t.trip_headsign, last_value(s.stop_name) OVER (PARTITION BY st.trip_id
+                   ORDER BY st.stop_sequence::INT
+                   ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)) AS heading,
                st.trip_id, st.stop_id, coalesce(s.parent_station, s.stop_id) AS station_id,
                {_seconds("st.departure_time")} AS secs,
                -- pickup_type 1 = no pickup, 2 = must phone the agency first
@@ -342,16 +346,28 @@ def _write(con: duckdb.DuckDBPyConnection, out: Path, has_frequencies: bool) -> 
         con.execute("ALTER TABLE expanded RENAME TO events")
     con.execute("""
         CREATE TABLE departures AS
-        SELECT e.route_id, e.direction_id, e.station_id, e.stop_id, e.trip_id, d.service_date,
+        SELECT e.route_id, e.direction_id, e.station_id, e.stop_id, e.trip_id,
+               e.heading, d.service_date,
                (d.d + e.secs // 86400)::TINYINT AS dow,      -- 0 = Monday, calendar day
                (e.secs % 86400)::INT AS secs,
                e.pickup AND NOT e.is_last AS boardable,
                (e.pickup AND NOT e.is_last) OR (e.drop_off AND NOT e.is_first) AS serves_riders
         FROM events AS e JOIN service_days AS d ON d.service_id = e.service_id
         WHERE e.timed AND d.d + e.secs // 86400 BETWEEN 0 AND 6""")
+    # Where most trips from each stop are headed, for people to read.
     _copy(
         con,
-        "SELECT * FROM departures ORDER BY station_id, route_id, direction_id, dow, secs",
+        """
+        SELECT station_id, route_id, direction_id, arg_max(heading, n) AS heading
+        FROM (SELECT station_id, route_id, direction_id, heading, count(*) AS n
+              FROM departures GROUP BY ALL ORDER BY heading)
+        GROUP BY ALL ORDER BY ALL""",
+        out / "headings.parquet",
+    )
+    _copy(
+        con,
+        """SELECT * EXCLUDE (heading) FROM departures
+        ORDER BY station_id, route_id, direction_id, dow, secs""",
         out / "departures.parquet",
     )
     _copy(

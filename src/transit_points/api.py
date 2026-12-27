@@ -1,0 +1,227 @@
+"""The web API. Addresses travel only in request bodies, never in URLs or logs."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import logging
+import os
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from .errors import describe
+from .geocode import GeocodeError
+from .service import CalculationError, Calculator
+
+MAX_BODY_BYTES = 4096
+HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+}
+log = logging.getLogger("transit_points")
+
+Address = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=3, max_length=150, pattern=r"^[^\x00-\x1f\x7f]+$"
+    ),
+]
+
+
+class Body(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class SuggestBody(Body):
+    text: Address
+
+
+class Pin(Body):
+    # A box around the city. The exact city limits are checked later.
+    lat: float = Field(ge=40.47, le=40.93, allow_inf_nan=False)
+    lon: float = Field(ge=-74.27, le=-73.69, allow_inf_nan=False)
+
+
+class CalculateBody(Body):
+    version: Literal["v4", "v4.1", "v5"]
+    address: Address | None = None
+    place_id: str | None = Field(None, pattern=r"^nycpad:[a-z]{1,20}:[0-9]{1,12}$")
+    pin: Pin | None = None
+
+    @model_validator(mode="after")
+    def one_place(self) -> CalculateBody:
+        if (self.address is None) == (self.place_id is None):
+            raise ValueError("send either address or place_id")
+        return self
+
+
+class RateLimiter:
+    """Allows `limit` requests a minute per client, refilled steadily."""
+
+    def __init__(
+        self, limit: int, clock: Callable[[], float] = time.monotonic, max_clients: int = 20_000
+    ):
+        self.limit, self.clock, self.max_clients = limit, clock, max_clients
+        self._clients: OrderedDict[str, tuple[float, float]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def allow(self, client: str) -> bool:
+        now = self.clock()
+        with self._lock:
+            tokens, then = self._clients.pop(client, (float(self.limit), now))
+            tokens = min(self.limit, tokens + (now - then) * self.limit / 60)
+            allowed = tokens >= 1
+            self._clients[client] = (tokens - allowed, now)
+            while len(self._clients) > self.max_clients:
+                self._clients.popitem(last=False)
+        return allowed
+
+
+def client_key(host: str | None) -> str:
+    """One IPv4 address, or one IPv6 /64, which is what a single customer usually gets."""
+    try:
+        address = ipaddress.ip_address(host or "")
+    except ValueError:
+        return "unknown"
+    if address.version == 6:
+        if address.ipv4_mapped:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network((address, 64), strict=False))
+    return str(address)
+
+
+class LimitBody:
+    """Refuses large request bodies, whatever Content-Length claims."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        body, more = b"", True
+        while more:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return None
+            body += message.get("body", b"")
+            more = message.get("more_body", False)
+            if len(body) > MAX_BODY_BYTES:
+                response = JSONResponse({"error": describe("invalid_request")}, 413, HEADERS)
+                return await response(scope, receive, send)
+        sent = False
+
+        async def replay():
+            nonlocal sent
+            if sent:
+                return await receive()
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        return await self.app(scope, replay, send)
+
+
+class Limited(Exception):
+    pass
+
+
+def _limit(name: str) -> Callable:
+    def check(request: Request) -> None:
+        host = request.client.host if request.client else None
+        if not request.app.state.limiters[name].allow(client_key(host)):
+            raise Limited
+
+    return check
+
+
+def create_app(
+    calculator: Calculator | None = None, limits: dict[str, int] | None = None
+) -> FastAPI:
+    # httpx logs full URLs, and the address search has the address in its URL.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    app = FastAPI(
+        title="NYC Transit Points Estimator", docs_url=None, redoc_url=None, openapi_url=None
+    )
+    app.state.calculator = calculator or Calculator(Path(os.environ.get("DATA_DIR", "data")))
+    per_minute = {"suggest": 90, "calculate": 12} | (limits or {})
+    app.state.limiters = {name: RateLimiter(n) for name, n in per_minute.items()}
+    app.add_middleware(LimitBody)
+
+    @app.middleware("http")
+    async def add_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.update(HEADERS)
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, error: RequestValidationError):
+        # Which fields were wrong, never what was sent.
+        fields = sorted({str(e["loc"][-1]) for e in error.errors()})
+        return JSONResponse({"error": describe("invalid_request", fields=fields)}, 422)
+
+    @app.exception_handler(Limited)
+    async def limited(request: Request, error: Limited):
+        return JSONResponse({"error": describe("rate_limited")}, 429, {"Retry-After": "60"})
+
+    @app.get("/api/health")
+    def health() -> JSONResponse:
+        try:
+            app.state.calculator.data()
+        except CalculationError as error:
+            return JSONResponse({"ok": False, "error": error.detail}, 503)
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/suggest", dependencies=[Depends(_limit("suggest"))])
+    def suggest(body: SuggestBody) -> JSONResponse:
+        try:
+            found = app.state.calculator.geocoder.suggest(body.text)
+        except GeocodeError as error:
+            return JSONResponse({"error": describe(error.code)}, 503)
+        return JSONResponse(
+            {
+                "suggestions": [
+                    {"place_id": p.place_id, "label": p.label, "lat": p.lat, "lon": p.lon}
+                    for p in found
+                ]
+            }
+        )
+
+    @app.post("/api/calculate", dependencies=[Depends(_limit("calculate"))])
+    def calculate(body: CalculateBody) -> StreamingResponse:
+        """Newline-delimited JSON: a line per step, then one line with the result or an error."""
+        pin = (body.pin.lat, body.pin.lon) if body.pin else None
+
+        def lines() -> Iterator[str]:
+            try:
+                for item in app.state.calculator.run(
+                    body.version, body.address, body.place_id, pin
+                ):
+                    yield json.dumps(item) + "\n"
+            except CalculationError as error:
+                yield json.dumps({"error": error.detail}) + "\n"
+            except Exception as error:  # noqa: BLE001
+                # The type and place only: messages and values can contain the address.
+                trace = error.__traceback__
+                while trace and trace.tb_next:
+                    trace = trace.tb_next
+                line = f"{Path(trace.tb_frame.f_code.co_filename).name}:{trace.tb_lineno}"
+                log.error("calculation failed: %s at %s", type(error).__name__, line)
+                yield json.dumps({"error": describe("unexpected")}) + "\n"
+
+        return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+    return app
