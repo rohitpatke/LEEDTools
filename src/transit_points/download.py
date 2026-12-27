@@ -15,6 +15,7 @@ from .config import Limits
 
 USER_AGENT = "transit-points-nyc"
 MAX_REDIRECTS = 3
+CONNECT_PAUSES_S = (5, 20, 60)  # waits before trying again when a server does not answer
 
 
 class DownloadError(Exception):
@@ -43,7 +44,26 @@ def download(
     limits: Limits,
     transport: httpx.BaseTransport | None = None,
 ) -> Download:
-    """Stream url to target. Every redirect is checked against the allowlist again."""
+    """Stream url to target, trying again when the server cannot be reached."""
+    for pause in CONNECT_PAUSES_S:
+        try:
+            return _download(url, target, allowed, limits, transport)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            time.sleep(pause)
+    try:
+        return _download(url, target, allowed, limits, transport)
+    except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+        raise DownloadError(f"{type(error).__name__}: {error}") from error
+
+
+def _download(
+    url: str,
+    target: Path,
+    allowed: Mapping[str, Sequence[str]],
+    limits: Limits,
+    transport: httpx.BaseTransport | None,
+) -> Download:
+    """Every redirect is checked against the allowlist again."""
     cap = limits.max_download_mb * 1_000_000
     deadline = time.monotonic() + limits.total_timeout_s
     timeout = httpx.Timeout(limits.read_timeout_s, connect=limits.connect_timeout_s)
@@ -74,5 +94,7 @@ def download(
                             out.write(chunk)
                     return Download(digest.hexdigest(), response.headers.get("last-modified"))
             raise DownloadError("too many redirects")
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        raise
     except httpx.HTTPError as error:
         raise DownloadError(f"{type(error).__name__}: {error}") from error

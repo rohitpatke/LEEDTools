@@ -56,7 +56,8 @@ docker compose exec updater transit-points terms     # which sources are on, and
 - **Data terms:** this app is for noncommercial use only. [Data terms](data-terms.md) says what each
   agency allows, and how to turn a feed off.
 - **New schedules** arrive by themselves. If a download fails or looks wrong, the last good copy
-  stays in use, every result says so, and the updater tries again after an hour.
+  stays in use, every result says so, and the updater tries again after an hour. While there is no copy at all,
+  as on a new server, it tries again after 10 minutes.
 - **Update one source now:** `docker compose exec updater transit-points update --only mta_subway`
 - **Install a new version:** `git pull && scripts/deploy.sh`. Results people have
   open expire, and they need to press Calculate again. Do this at least monthly, because it also
@@ -89,7 +90,7 @@ docker compose exec updater transit-points terms     # which sources are on, and
 
 | You see | Do this |
 | --- | --- |
-| "Transit data isn't available right now" | Wait for the first download. Then read `docker compose logs updater` |
+| "Transit data isn't available right now" | Wait for the first download. The site opens once a schedule and the street map are in. Then read `docker compose logs updater` |
 | A certificate warning | Check that the domain points to this server and ports 80 and 443 are open, then read `docker compose logs proxy` |
 | "The latest update failed" in results | Read `docker compose logs updater`. The source may be down for a while or have moved |
 | "Port is already allocated" | Another program uses it. Stop that program, or change `HTTP_PORT` |

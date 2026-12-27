@@ -5,11 +5,12 @@ import logging
 import threading
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from fake_city import SECRET, build
 from fastapi.testclient import TestClient
 
-from transit_points import schedule
+from transit_points import download, schedule
 from transit_points.api import create_app
 from transit_points.config import load_feeds
 from transit_points.slot import Slot
@@ -111,12 +112,50 @@ def test_due_after_a_day(tmp_path, age, due):
 
 
 def test_a_failed_or_killed_update_waits_an_hour(tmp_path):
-    slot = Slot(tmp_path)
+    slot = loaded(tmp_path, NOW - timedelta(days=2))
     assert schedule.is_due(slot, schedule.DAILY, NOW)
     started(tmp_path, NOW - timedelta(minutes=59))
     assert not schedule.is_due(slot, schedule.DAILY, NOW)
     started(tmp_path, NOW - timedelta(minutes=60))
     assert schedule.is_due(slot, schedule.DAILY, NOW)
+
+
+def test_a_first_download_is_tried_again_sooner(tmp_path):
+    slot = Slot(tmp_path)
+    assert schedule.is_due(slot, schedule.DAILY, NOW)
+    started(tmp_path, NOW - timedelta(minutes=9))
+    assert not schedule.is_due(slot, schedule.DAILY, NOW)
+    started(tmp_path, NOW - timedelta(minutes=10))
+    assert schedule.is_due(slot, schedule.DAILY, NOW)
+
+
+@pytest.mark.parametrize("failures", [2, 9])
+def test_a_server_that_does_not_answer_is_tried_again(tmp_path, monkeypatch, failures):
+    waits, tries = [], []
+    monkeypatch.setattr(download.time, "sleep", waits.append)
+
+    def answer(request):
+        tries.append(request)
+        if len(tries) <= failures:
+            raise httpx.ConnectTimeout("timed out")
+        return httpx.Response(200, content=b"data")
+
+    def go():
+        return download.download(
+            "https://example.org/a.zip",
+            tmp_path / "a.zip",
+            {"example.org": ["https"]},
+            load_feeds().limits,
+            httpx.MockTransport(answer),
+        )
+
+    if failures == 2:
+        go()
+        assert (tmp_path / "a.zip").read_bytes() == b"data" and waits == [5, 20]
+    else:
+        with pytest.raises(download.DownloadError, match="ConnectTimeout"):
+            go()
+        assert len(tries) == 4
 
 
 def test_everything_is_scheduled_and_one_crash_stops_nothing(tmp_path, monkeypatch, capsys):

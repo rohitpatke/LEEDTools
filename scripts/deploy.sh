@@ -40,11 +40,18 @@ fi
 
 docker compose up --build --detach
 echo "Waiting for the first download of schedules and streets. This can take 15 minutes."
+seen=0
 tries=0
 until docker compose exec -T app python3 -c \
     "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=20)" 2>/dev/null; do
     tries=$((tries + 1))
-    [ "$tries" -lt 120 ] || stop "Still no data after 20 minutes. Read: docker compose logs updater"
+    [ "$tries" -lt 180 ] || stop "Still no data after 30 minutes. Read: docker compose logs updater"
+    failed=$(docker compose logs --no-log-prefix updater | grep -c ': FAILED' || true)
+    if [ "$failed" -gt "$seen" ]; then
+        docker compose logs --no-log-prefix updater | grep ': FAILED' | tail -n +"$((seen + 1))"
+        echo "The updater tries again within 15 minutes. Still waiting."
+        seen=$failed
+    fi
     sleep 10
 done
 

@@ -14,6 +14,7 @@ from .slot import Slot
 
 DAILY, WEEKLY = timedelta(days=1), timedelta(days=7)
 RETRY = timedelta(hours=1)
+RETRY_FIRST = timedelta(minutes=10)  # while there is no copy at all, as on a new server
 CHECK_S = 300
 STOP_AFTER_S = 3600
 PLACES = ("walk", "entrances", "tiles")  # after the feeds, so the site opens with all of them
@@ -31,9 +32,9 @@ def slots(data: Path, feeds: Feeds) -> dict[str, tuple[Slot, timedelta]]:
 def is_due(slot: Slot, every: timedelta, now: datetime) -> bool:
     """Due when the live copy is old enough, but never sooner than RETRY after the last start."""
     started = slot.last_start()
-    if started and now - started < RETRY:
-        return False
     meta = slot.meta()
+    if started and now - started < (RETRY if meta else RETRY_FIRST):
+        return False
     return meta is None or now - datetime.fromisoformat(meta["downloaded_at"]) >= every
 
 
