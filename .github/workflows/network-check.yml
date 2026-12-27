@@ -1,0 +1,16 @@
+name: Network check
+on:
+  push:
+    branches: [claude/network-check]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - run: |
+          for h in download.bbbike.org download.geofabrik.de; do getent ahosts $h | sort -u; done
+          for u in https://download.bbbike.org/osm/bbbike/NewYork/NewYork.osm.pbf https://download.geofabrik.de/north-america/us/new-york.html https://download.geofabrik.de/north-america/us/new-york-latest.osm.pbf https://download.geofabrik.de/north-america/us/new-york-shortbread-1.0.mbtiles; do
+            for i in 1 2; do curl -4 -sS -I -L -m 30 -o h -w "$u %{http_code} %{time_connect} %{size_header}\n" $u || true; done
+            grep -i "^content-length\|^last-mod" h || true
+          done
