@@ -270,6 +270,17 @@ input[type="checkbox"] {
   border: 2px solid var(--text);
   border-radius: 6px;
 }
+.problem p,
+.note p {
+  margin: 0;
+}
+.note {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
 .matches {
   list-style: none;
   margin: 0;

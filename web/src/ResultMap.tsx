@@ -39,6 +39,8 @@ type Props = {
   theme: Theme;
   pin: Point | null;
   onPin: (pin: Point | null) => void;
+  confirmed: boolean;
+  onConfirm: (confirmed: boolean) => void;
   onRecalculate: (() => void) | null;
 };
 
@@ -236,7 +238,7 @@ function popupFor(name: string, lines: string): HTMLElement {
 }
 
 export default function ResultMap(props: Props) {
-  const { result, mapUrl, theme, pin, onPin, onRecalculate } = props;
+  const { result, mapUrl, theme, pin, onPin, confirmed, onConfirm, onRecalculate } = props;
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<LibreMap>(null);
   const marker = useRef<Marker>(null);
@@ -437,6 +439,17 @@ export default function ResultMap(props: Props) {
             Reset
           </button>
         </div>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={confirmed}
+            onChange={(event) => {
+              onConfirm(event.target.checked);
+              setSaid("");
+            }}
+          />
+          The pin is at a functional entrance of the building
+        </label>
         <p role="status">
           {said} {said && onRecalculate && "Recalculate to update the results."}
         </p>

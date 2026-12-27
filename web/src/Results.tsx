@@ -1,6 +1,14 @@
-import { lazy, Suspense, useEffect, useState, type MouseEvent, type RefObject } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useEffect,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from "react";
 import { Failure, report } from "./api";
-import type { Excluded, Point, Problem, Result, Route } from "./api";
+import type { ByDay, Excluded, Point, Problem, Result, Route } from "./api";
 import { anyDate, byHour, count, dateInWeek, day, miles, plural } from "./format";
 import { ModeIcon } from "./ModeIcon";
 import type { Theme } from "./theme";
@@ -24,6 +32,8 @@ type Props = {
   running: boolean;
   pin: Point | null;
   onPin: (pin: Point | null) => void;
+  confirmed: boolean;
+  onConfirm: (confirmed: boolean) => void;
   onRecalculate: (() => void) | null;
   heading: RefObject<HTMLHeadingElement | null>;
 };
@@ -37,7 +47,8 @@ export function Results(props: Props) {
         {stale && (
           <div className="stale-note">
             <p role="status">
-              <strong>Out of date.</strong> The address, version or pin changed after these results.
+              <strong>Out of date.</strong> The address, version, pin or entrance changed after
+              these results.
             </p>
             {onRecalculate && (
               <button
@@ -65,6 +76,8 @@ export function Results(props: Props) {
             theme={props.theme}
             pin={props.pin}
             onPin={props.onPin}
+            confirmed={props.confirmed}
+            onConfirm={props.onConfirm}
             onRecalculate={stale ? onRecalculate : null}
           />
         </Suspense>
@@ -206,8 +219,22 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
         {result.version_label}, {result.address}
         {result.site.pin_moved &&
           `, with the pin moved ${count(result.site.pin_moved_ft)} feet`}.{" "}
-        <strong>Estimate only.</strong>
+        <strong>Estimate only.</strong> {result.scope}
       </p>
+      <div className={result.completeness.status === "incomplete" ? "problem" : "note"}>
+        <p>
+          <strong>Data completeness.</strong> {result.completeness.summary}
+        </p>
+        {result.completeness.effect && <p>{result.completeness.effect}</p>}
+      </div>
+      {!result.site.entrance_confirmed && (
+        <div className="problem">
+          <p>
+            <strong>Entrance not confirmed.</strong> Walks start at the pin. In the Map section,
+            move it to a functional entrance, tick the box and recalculate.
+          </p>
+        </div>
+      )}
       {result.notice && (
         <div className="problem">
           <p>
@@ -225,7 +252,10 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
         <div>
           <dt>Weekend trips</dt>
           <dd>{count(score.weekend_trips)}</dd>
-          <dd className="hint">{score.weekend_day}, the weekend day with the most</dd>
+          <dd className="hint">
+            {score.weekend_days.length === 1 && `${score.weekend_label}, `}
+            {score.weekend_note}
+          </dd>
         </div>
         <div>
           <dt>Next tier</dt>
@@ -235,12 +265,7 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
           </dd>
         </div>
       </dl>
-      {score.bonus_points > 0 && (
-        <p>
-          Includes {plural(score.bonus_points, "extra point")} because no single route supplies more
-          than 60% of the required trips.
-        </p>
-      )}
+      {score.extra_point && <p>{score.extra_point}</p>}
       {score.table !== "main" && (
         <p>Scored on the table for sites served only by commuter rail or ferry.</p>
       )}
@@ -271,6 +296,12 @@ function Score({ result, heading }: Pick<Props, "result" | "heading">) {
           ))}
         </tbody>
       </table>
+      <p>
+        For comparison, counting only trips that riders can board gives{" "}
+        {plural(result.boarding_only.points, "point")}, with{" "}
+        {count(result.boarding_only.weekday_trips)} weekday and{" "}
+        {count(result.boarding_only.weekend_trips)} weekend trips.
+      </p>
       <p className="hint">
         {sentence(rules.note)} Rules file {rules.version}.
       </p>
@@ -314,7 +345,7 @@ function Head({ names }: { names: string[] }) {
 function Routes({ result }: { result: Result }) {
   const { routes, excluded, score } = result;
   const weekday = `${score.weekday} trips`;
-  const weekend = `${score.weekend_day} trips`;
+  const weekend = `${score.weekend_label} trips`;
   return (
     <section aria-labelledby="routes" className="card">
       <h2 id="routes" tabIndex={-1}>
@@ -341,6 +372,12 @@ function Routes({ result }: { result: Result }) {
                 <Cell label="Stop">
                   {r.stop}
                   {r.walk_ends_at !== "stop" && <span className="hint"> {r.walk_ends_at}</span>}
+                  {r.checks.length > 0 && (
+                    <span className="hint">
+                      {" "}
+                      <strong>Check on site.</strong> {r.checks.join(" ")}
+                    </span>
+                  )}
                 </Cell>
                 <Cell label="Direction">{r.direction}</Cell>
                 <Cell label="Walk distance" number>
@@ -370,8 +407,89 @@ function Routes({ result }: { result: Result }) {
           </tfoot>
         </table>
       )}
+      {routes.length > 0 && <Ledger routes={routes} />}
       {excluded.length > 0 && <ExcludedStops excluded={excluded} />}
     </section>
+  );
+}
+
+const percent = (share: number) => `${(share * 100).toFixed(1)}%`;
+
+/** How each route's trips were counted, so the totals can be checked by hand. */
+function Ledger({ routes }: { routes: Route[] }) {
+  const [open, setOpen] = useState(false);
+  const days = Object.keys(routes[0]!.by_day);
+  const cells = (trips: ByDay) =>
+    days.map((name) => (
+      <Cell key={name} label={name} number>
+        {count(trips[name]!)}
+      </Cell>
+    ));
+  const shares = (values: string[]) =>
+    ["Weekday share", "Weekend share"].map((label, i) => (
+      <Cell key={label} label={label} number>
+        {values[i]}
+      </Cell>
+    ));
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Trips by route, day and direction</summary>
+      {open && (
+        <table role="table" className="cards ledger">
+          <caption>
+            The counted direction is the one used in the totals. Shares are of all counted trips at
+            the site.
+          </caption>
+          <Head
+            names={[
+              "Route",
+              "Direction",
+              ...days.map((name) => name.slice(0, 3)),
+              "Weekday share",
+              "Weekend share",
+            ]}
+          />
+          <tbody role="rowgroup">
+            {routes.map((r) => (
+              <Fragment key={`${r.agency} ${r.route}`}>
+                <tr role="row">
+                  <LedgerRoute route={r} />
+                  <Cell label="Direction">{r.direction}, counted</Cell>
+                  {cells(r.by_day)}
+                  {shares([percent(r.share.weekday), percent(r.share.weekend)])}
+                </tr>
+                {Object.values(r.drop_off_only).some(Boolean) && (
+                  <tr role="row">
+                    <LedgerRoute route={r} />
+                    <Cell label="Direction">{r.direction}, of those drop-off only</Cell>
+                    {cells(r.drop_off_only)}
+                    {shares(["", ""])}
+                  </tr>
+                )}
+                {r.other_direction && (
+                  <tr role="row">
+                    <LedgerRoute route={r} />
+                    <Cell label="Direction">{r.other_direction.direction}, not counted</Cell>
+                    {cells(r.other_direction.by_day)}
+                    {shares(["", ""])}
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </details>
+  );
+}
+
+function LedgerRoute({ route }: { route: Route }) {
+  return (
+    <th role="rowheader" scope="row" data-label="Route">
+      <span className="route">
+        <ModeIcon mode={route.mode} /> {route.route}
+      </span>
+    </th>
   );
 }
 
@@ -423,6 +541,31 @@ function Assumptions({ result }: { result: Result }) {
           </ul>
         </>
       )}
+      <h3>Before using this in a LEED submission</h3>
+      <p>This is a preliminary estimate, not a verified LEED submission.</p>
+      <ul>
+        {result.checklist.map(({ done, text }) => (
+          <li key={text}>
+            <strong>{done ? "Done:" : "To do:"}</strong> {text}
+          </li>
+        ))}
+      </ul>
+      <h3>Not evaluated</h3>
+      <ul>
+        {result.not_evaluated.map((text) => (
+          <li key={text}>{text}</li>
+        ))}
+      </ul>
+      <h3>USGBC sources</h3>
+      <p>
+        This project could not open USGBC's documents directly. Its rules come from published copies
+        and guides, so compare them with these sources and the latest addenda.
+      </p>
+      <ul>
+        {result.rules.references.map(({ title, url }) => (
+          <li key={title}>{url ? <a href={url}>{title}</a> : title}</li>
+        ))}
+      </ul>
       <h3>Assumptions</h3>
       <ul>
         {result.assumptions.map((text) => (
@@ -457,7 +600,7 @@ function Schedules({ result }: { result: Result }) {
       <h2 id="schedules" tabIndex={-1}>
         Schedules
       </h2>
-      <p>Every departure that was counted. Open a route to see its times.</p>
+      <p>Every trip that was counted. Open a route to see its times.</p>
       {result.routes.map((route) => (
         <Schedule key={`${route.agency} ${route.route}`} route={route} result={result} />
       ))}
@@ -468,7 +611,6 @@ function Schedules({ result }: { result: Result }) {
 function Schedule({ route, result }: { route: Route; result: Result }) {
   const [open, setOpen] = useState(false);
   const week = result.data.find((d) => d.name === route.agency)?.week_of;
-  const { weekday, weekend_day } = result.score;
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
@@ -477,8 +619,9 @@ function Schedule({ route, result }: { route: Route; result: Result }) {
       </summary>
       {open && (
         <div className="grids">
-          <Grid name={weekday} week={week} departures={route.weekday_departures} />
-          <Grid name={weekend_day} week={week} departures={route.weekend_departures} />
+          {route.schedules.map(({ day: name, departures }) => (
+            <Grid key={name} name={name} week={week} departures={departures} />
+          ))}
         </div>
       )}
     </details>

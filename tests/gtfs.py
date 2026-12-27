@@ -68,7 +68,9 @@ class Builder:
             },
         )
 
-    def trip(self, route: str, service: str, calls: list[tuple], direction="0", kind="3") -> str:
+    def trip(
+        self, route: str, service: str, calls: list[tuple], direction="0", kind="3", block=""
+    ) -> str:
         """calls: (stop_id, "HH:MM:SS") or (stop_id, time, pickup_type, drop_off_type)."""
         self.routes[route] = kind
         trip_id = f"t{len(self.trips)}"
@@ -78,6 +80,7 @@ class Builder:
                 "service_id": service,
                 "trip_id": trip_id,
                 "direction_id": direction,
+                "block_id": block,
             }
         )
         for i, (stop_id, time, *types) in enumerate(calls):
@@ -122,21 +125,24 @@ class Builder:
                 z.writestr(name, text)
         return path
 
-    def ingest(self, tmp: Path, reference=MONDAY) -> tuple[Path, Ingested]:
+    def ingest(self, tmp: Path, reference=MONDAY, feed=FEED) -> tuple[Path, Ingested]:
         raw, out = tmp / "raw", tmp / "out"
         raw.mkdir(parents=True)
         out.mkdir()
         present = extract(self.zip(tmp / "feed.zip"), raw, 10**8, 10**8)
         limit = load_feeds().limits.max_day_deviation
-        return out, ingest(raw, present, FEED, out, reference, limit)
+        return out, ingest(raw, present, feed, out, reference, limit)
 
-    def count(self, tmp: Path, *stops: str | tuple[str, float], version="v5", **settings) -> Result:
-        folder, _ = self.ingest(tmp)
+    def count(
+        self, tmp: Path, *stops: str | tuple[str, float], version="v5", feed=None, **settings
+    ) -> Result:
+        source = FEED.model_copy(update=feed or {})
+        folder, _ = self.ingest(tmp, feed=source)
         near = [NearbyStop("test", *([s] if isinstance(s, str) else s)) for s in stops]
         return count(
             near,
             {"test": folder},
-            {"test": FEED},
+            {"test": source},
             version,
             load_rules(),
             load_settings().with_values(**settings),

@@ -70,7 +70,9 @@ def test_totals_match_the_stored_result(results, pages, key):
     assert squash("Transit points estimate") in text[0] and "500feet" in text[0]
     assert squash(f"{score['points']} of {score['max_points']} points") in text[1]
     assert squash(f"Weekday trips {score['weekday_trips']:,} {score['weekday']}") in text[1]
-    assert squash(f"Weekend trips {score['weekend_trips']:,} {score['weekend_day']}") in text[1]
+    assert squash(f"Weekend trips {score['weekend_trips']:,}") in text[1]
+    assert squash(score["weekend_note"]) in text[1]
+    assert squash(result["completeness"]["summary"]) in text[1]
     next_tier = score["next_tier"]
     assert squash(f"Margin to next tier {next_tier['points']} point") in text[1]
     if next_tier["weekend_needed"]:
@@ -82,14 +84,20 @@ def test_totals_match_the_stored_result(results, pages, key):
     for r in result["routes"]:
         row = f"{r['walk_mi']:.3f} mi {r['weekday_trips']:,} {r['weekend_trips']:,}"
         assert squash(row) in text[2]
-    for note in [*result["assumptions"], *result["warnings"]]:
+    for note in [
+        *result["assumptions"],
+        *result["warnings"],
+        *result["not_evaluated"],
+        *(c["text"] for c in result["checklist"]),
+        result["scope"],
+    ]:
         assert squash(note) in "".join(text)
 
 
 def test_appendix_lists_every_departure(results, pages):
     text = " ".join(pages["v5"])
     for r in results["v5"]["routes"]:
-        rows = grid(r["weekday_departures"], r["weekend_departures"])
+        rows = grid(*(s["departures"] for s in r["schedules"]))
         assert sum(len(a.split()) for _, a, _ in rows) == r["weekday_trips"]
         assert sum(len(b.split()) for _, _, b in rows) == r["weekend_trips"]
         for hour, a, b in rows:

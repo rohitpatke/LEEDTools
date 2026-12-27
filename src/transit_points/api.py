@@ -95,6 +95,7 @@ class CalculateBody(Body):
     address: Address | None = None
     place_id: str | None = Field(None, pattern=r"^nycpad:[a-z]{1,20}:[0-9]{1,12}$")
     pin: Pin | None = None
+    entrance_confirmed: bool = False
 
     @model_validator(mode="after")
     def one_place(self) -> CalculateBody:
@@ -246,6 +247,7 @@ def create_app(
                         "label": v.label,
                         "credit": v.credit,
                         "max_points": max(t.points for t in v.tiers),
+                        "credit_max_points": v.credit_max_points,
                     }
                     for id_, v in calc.rules.versions.items()
                 ],
@@ -283,7 +285,7 @@ def create_app(
         def lines() -> Iterator[str]:
             try:
                 for item in app.state.calculator.run(
-                    body.version, body.address, body.place_id, pin
+                    body.version, body.address, body.place_id, pin, body.entrance_confirmed
                 ):
                     yield json.dumps(item) + "\n"
             except CalculationError as error:

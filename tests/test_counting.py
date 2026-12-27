@@ -160,7 +160,7 @@ def test_missing_directions_come_from_the_two_ends_of_the_line(tmp_path):
     b.trip("F", "WK", [("A", "10:00:00"), ("B", "10:25:00")], "", kind="4")
     b.trip("F", "WK", [("B", "09:00:00"), ("A", "09:25:00")], "", kind="4")
     route = only(b.count(tmp_path, "A", version="v4"))
-    assert route.by_day[0] == 2
+    assert (route.by_day[0], route.other_direction_by_day[0]) == (1, 2)
 
 
 def test_missing_directions_ignore_trips_that_never_run(tmp_path):
@@ -183,24 +183,65 @@ def test_unclear_missing_directions_stay_one_direction(tmp_path):
 # What is a trip
 
 
-def test_drop_off_only_and_last_stop_do_not_count(tmp_path):
+def test_drop_off_only_and_last_stop_count_unless_configured(tmp_path):
     b = Builder()
     b.trip("1", "WK", [("X", "07:00:00"), ("A", "08:00:00", "1", "0"), FAR])
     b.trip("2", "WK", [("X", "07:00:00"), ("A", "08:00:00")])
-    result = b.count(tmp_path, "A")
+    counted = b.count(tmp_path / "all", "A").routes
+    assert [(r.by_day[0], r.drop_off_only_by_day[0]) for r in counted] == [(1, 1), (1, 1)]
+    result = b.count(tmp_path / "boarding", "A", count_requires_boarding=True)
     assert result.routes == []
     assert {e.reason for e in result.excluded} == {
         "riders cannot board here (drop-off only or last stop)"
     }
 
 
-def test_identical_departures_count_once_unless_configured(tmp_path):
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [("bus1", "bus2", 2), ("bus1", "bus1", 1), ("", "", 1)],
+    ids=["two vehicles", "one vehicle listed twice", "no vehicle named"],
+)
+def test_same_minute_trips(tmp_path, first, second, expected):
     b = Builder()
-    for _ in range(2):
-        b.trip("1", "WK", [("A", "08:00:00"), FAR])
-    assert only(b.count(tmp_path / "a", "A")).by_day[0] == 1
-    kept = b.count(tmp_path / "b", "A", collapse_identical_departures=False)
-    assert only(kept).by_day[0] == 2
+    for block in (first, second):
+        b.trip("1", "WK", [("A", "08:00:00"), FAR], block=block)
+    assert only(b.count(tmp_path / "a", "A")).by_day[0] == expected
+    collapsed = b.count(tmp_path / "b", "A", collapse_identical_departures=True)
+    assert only(collapsed).by_day[0] == 1
+
+
+def test_trips_that_part_later_are_two_trips(tmp_path):
+    b = Builder()
+    b.trip("1", "WK", [("A", "08:00:00"), FAR])
+    b.trip("1", "WK", [("A", "08:00:00"), ("B", "08:10:00"), FAR])
+    assert only(b.count(tmp_path, "A")).by_day[0] == 2
+
+
+def test_a_loop_is_one_trip_at_the_stop_where_it_starts_and_ends(tmp_path):
+    b = Builder()
+    b.trip("1", "WK", [("A", "08:00:00"), ("B", "08:10:00"), ("A", "08:20:00")])
+    route = only(b.count(tmp_path, "A"))
+    assert (route.by_day[0], route.departures[0]) == (1, (28800,))
+
+
+def test_platforms_listed_as_separate_stops_can_be_joined(tmp_path):
+    b = Builder()
+    b.trip("1", "WK", [("P1", "08:00:00"), FAR], kind="1")
+    b.trip("1", "WK", [("P2", "09:00:00"), FAR], kind="1")
+    for n in ("P1", "P2"):
+        b.stops[n]["stop_name"] = "Same Station"
+    assert only(b.count(tmp_path / "apart", "P1", "P2")).by_day[0] == 1
+    joined = b.count(tmp_path / "joined", "P1", feed={"merge_same_name_stops": True})
+    assert only(joined).by_day[0] == 2
+
+
+def test_aerial_tram_limit_is_a_setting(tmp_path):
+    b = Builder()
+    b.every("T", "WK", "A", 3, kind="0")
+    stop, tram = ("A", 0.4), {"route_types": {"0": "aerial_tram"}}
+    assert b.count(tmp_path / "short", stop, feed=tram).routes == []
+    long = b.count(tmp_path / "long", stop, feed=tram, roosevelt_island_tram_is_rail=True)
+    assert only(long).by_day[0] == 3
 
 
 def test_frequencies_are_expanded(tmp_path):
@@ -221,9 +262,9 @@ def test_closest_stop_is_used_by_default(tmp_path):
     assert only(b.count(tmp_path / "most", *stops, stop_choice="most_trips")).by_day[0] == 5
 
 
-def test_closest_stop_must_be_one_riders_can_board_at(tmp_path):
+def test_closest_stop_must_be_one_riders_can_use(tmp_path):
     b = Builder()
-    b.trip("1", "WK", [("X", "07:00:00"), ("A", "08:00:00", "1", "0"), ("B", "08:05:00"), FAR])
+    b.trip("1", "WK", [("X", "07:00:00"), ("A", "08:00:00", "1", "1"), ("B", "08:05:00"), FAR])
     assert only(b.count(tmp_path, ("A", 0.1), ("B", 0.2))).station_id == "B"
 
 
@@ -238,7 +279,7 @@ def test_weekday_is_the_fewest_and_weekend_the_most(tmp_path):
     b.every("1", "SU", "A", 4)
     result = b.count(tmp_path, "A")
     assert result.totals_by_day == (7, 7, 7, 5, 7, 3, 4)
-    assert (result.weekday, result.weekend_day) == (3, 6)
+    assert (result.weekday, result.weekend_days) == (3, (6,))
     assert (result.score.weekday, result.score.weekend) == (5, 4)
 
 

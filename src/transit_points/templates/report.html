@@ -45,8 +45,14 @@ tr { break-inside: avoid; }
 .number { text-align: right; white-space: nowrap; }
 .earned > * { background: #e8f1f6; font-weight: 700; }
 .tiers { width: 62%; }
-.routes, .left-out, .sources { font-size: 8pt; line-height: 1.3; }
+.routes, .left-out, .sources, .ledger { font-size: 8pt; line-height: 1.3; }
 .routes .total > * { border-top: 1pt solid #1c1f22; font-weight: 700; }
+.routes tbody th[scope="row"], .ledger tbody th[scope="row"] { white-space: nowrap; padding-right: 16pt; }
+.ledger .sub > * { border-top: 0; color: #54595e; padding-top: 0; }
+.box { border: .75pt solid #767c82; border-left-width: 4pt; padding: 5pt 8pt; margin: 8pt 0; }
+.box p { margin: 0; }
+.box.alert { border-color: #9a3412; }
+.url { font-size: 7.5pt; overflow-wrap: anywhere; }
 .key { display: inline-block; background: #1c1f22; color: #fff; font-size: 7pt; font-weight: 700; padding: 0 2.5pt; border-radius: 2pt; }
 li { margin-bottom: 2.5pt; }
 ul, ol { margin: 0; padding-left: 14pt; }
@@ -60,7 +66,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
 </style>
 </head>
 <body>
-<div class="head"><b>Estimate only</b>{{ r.address }} &nbsp;|&nbsp; {{ r.version_label }}</div>
+<div class="head"><b>Estimate only{% if r.completeness.status == "incomplete" %}, incomplete{% endif %}</b>{{ r.address }} &nbsp;|&nbsp; {{ r.version_label }}{% if not r.site.entrance_confirmed %} &nbsp;|&nbsp; Entrance not confirmed{% endif %}</div>
 <div class="foot">
   <p><span class="pages"></span>Estimate only. Not affiliated with USGBC. Generated {{ generated }}.</p>
   <p>{{ feeds }}</p>
@@ -68,7 +74,8 @@ ul, ol { margin: 0; padding-left: 14pt; }
 
 <h1>Transit points estimate</h1>
 <p>{{ r.address }}. {{ r.version_label }} BD+C: New Construction, {{ r.credit }}.
-{% if r.site.pin_moved %}Site pin moved {{ "{:,}".format(r.site.pin_moved_ft) }} feet from the city's address point.{% endif %}</p>
+{% if r.site.pin_moved %}Site pin moved {{ "{:,}".format(r.site.pin_moved_ft) }} feet from the city's address point.{% endif %}
+{{ "Walks start at an entrance confirmed by the person who made this report." if r.site.entrance_confirmed else "Nobody has confirmed that the site pin is a functional entrance." }}</p>
 <div class="map">{{ map }}</div>
 <ul class="legend">
   <li><svg width="9pt" height="11pt" viewBox="0 0 20 24">{{ Markup(marks.pin(10, 24)) }}</svg> Site, where walks start</li>
@@ -87,10 +94,12 @@ ul, ol { margin: 0; padding-left: 14pt; }
 <section class="new-page">
 <h2>Score summary</h2>
 <div class="points">{{ score.points }} <small>of {{ plural(score.max_points, "point") }}</small></div>
+<p>{{ r.scope }}</p>
+<div class="{{ "box alert" if r.completeness.status == "incomplete" else "box" }}"><p><b>Data completeness.</b> {{ r.completeness.summary }}{% if r.completeness.effect %} {{ r.completeness.effect }}{% endif %}</p></div>
 {% if r.notice %}<p><b>{{ r.notice.message }}</b> {{ r.notice.next_step }}</p>{% endif %}
 <table class="facts"><tr>
   <td><b>Weekday trips</b><span class="big">{{ "{:,}".format(score.weekday_trips) }}</span><span class="muted">{{ score.weekday }}, the weekday with the fewest</span></td>
-  <td><b>Weekend trips</b><span class="big">{{ "{:,}".format(score.weekend_trips) }}</span><span class="muted">{{ score.weekend_day }}, the weekend day with the most</span></td>
+  <td><b>Weekend trips</b><span class="big">{{ "{:,}".format(score.weekend_trips) }}</span><span class="muted">{% if score.weekend_days|length == 1 %}{{ score.weekend_label }}, {% endif %}{{ score.weekend_note }}</span></td>
   <td><b>Margin to next tier</b>
   {% if score.next_tier %}
   <span class="big">{{ plural(score.next_tier.points, "point") }}</span><span class="muted">Needs {{ [
@@ -101,7 +110,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
   <span class="big">None</span><span class="muted">This is the highest tier</span>
   {% endif %}</td>
 </tr></table>
-{% if score.bonus_points > 0 %}<p>Includes {{ plural(score.bonus_points, "extra point") }} because no single route supplies more than 60% of the required trips.</p>{% endif %}
+{% if score.extra_point %}<p>{{ score.extra_point }}</p>{% endif %}
 {% if score.table != "main" %}<p>Scored on the table for sites served only by commuter rail or ferry.</p>{% endif %}
 <table class="tiers">
   <caption>Minimum trips for each tier. Both must be met.</caption>
@@ -118,6 +127,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
   <thead><tr>{% for name in r.trips_by_day %}<th scope="col">{{ name }}</th>{% endfor %}</tr></thead>
   <tbody><tr>{% for n in r.trips_by_day.values() %}<td>{{ "{:,}".format(n) }}</td>{% endfor %}</tr></tbody>
 </table>
+<p class="muted" style="margin-top: 8pt">For comparison, counting only trips that riders can board gives {{ plural(r.boarding_only.points, "point") }}, with {{ "{:,}".format(r.boarding_only.weekday_trips) }} weekday and {{ "{:,}".format(r.boarding_only.weekend_trips) }} weekend trips.</p>
 </section>
 
 <section class="new-page">
@@ -125,7 +135,7 @@ ul, ol { margin: 0; padding-left: 14pt; }
 {% if r.routes %}
 <table class="routes">
   <caption>{{ plural(r.routes|length, "route") }}, one stop and one direction each. The number matches the map.</caption>
-  <thead><tr><th scope="col">Map</th><th scope="col">Route</th><th scope="col">Agency</th><th scope="col">Stop</th><th scope="col">Direction</th><th scope="col" class="number">Walk</th><th scope="col" class="number">{{ score.weekday }}</th><th scope="col" class="number">{{ score.weekend_day }}</th></tr></thead>
+  <thead><tr><th scope="col">Map</th><th scope="col">Route</th><th scope="col">Agency</th><th scope="col">Stop</th><th scope="col">Direction</th><th scope="col" class="number">Walk</th><th scope="col" class="number">{{ score.weekday }}</th><th scope="col" class="number">{{ score.weekend_label }}</th></tr></thead>
   <tbody>
   {% for x in r.routes %}
   <tr><td><span class="key">{{ keys[(x.lat, x.lon)] }}</span></td><th scope="row">{{ icon(x.mode) }}&nbsp;{{ x.route }}</th><td>{{ x.agency }}</td><td>{{ x.stop }}{% if x.walk_ends_at != "stop" %}, {{ x.walk_ends_at }}{% endif %}</td><td>{{ x.direction }}</td><td class="number">{{ x.walk_mi|miles }}</td><td class="number">{{ "{:,}".format(x.weekday_trips) }}</td><td class="number">{{ "{:,}".format(x.weekend_trips) }}</td></tr>
@@ -134,6 +144,30 @@ ul, ol { margin: 0; padding-left: 14pt; }
   </tbody>
 </table>
 {% else %}<p>No route counts for this site.</p>{% endif %}
+
+{% if r.routes %}
+<h2 style="margin-top: 20pt">Trips by route, day and direction</h2>
+<table class="ledger">
+  <caption>The counted direction is the one used in the totals. Shares are of all counted trips at the site.</caption>
+  <thead><tr><th scope="col">Route</th><th scope="col">Direction</th>{% for name in r.trips_by_day %}<th scope="col" class="number">{{ name[:3] }}</th>{% endfor %}<th scope="col" class="number">Weekday share</th><th scope="col" class="number">Weekend share</th></tr></thead>
+  <tbody>
+  {% for x in r.routes %}
+  <tr><th scope="row">{{ icon(x.mode) }}&nbsp;{{ x.route }}</th><td>{{ x.direction }}, counted</td>{% for n in x.by_day.values() %}<td class="number">{{ "{:,}".format(n) }}</td>{% endfor %}<td class="number">{{ x.share.weekday|percent }}</td><td class="number">{{ x.share.weekend|percent }}</td></tr>
+  {% if x.drop_off_only.values()|sum %}
+  <tr class="sub"><td></td><td>of those, drop-off only</td>{% for n in x.drop_off_only.values() %}<td class="number">{{ "{:,}".format(n) }}</td>{% endfor %}<td></td><td></td></tr>
+  {% endif %}
+  {% if x.other_direction %}
+  <tr class="sub"><td></td><td>{{ x.other_direction.direction }}, not counted</td>{% for n in x.other_direction.by_day.values() %}<td class="number">{{ "{:,}".format(n) }}</td>{% endfor %}<td></td><td></td></tr>
+  {% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+{% set flagged = r.routes|selectattr("checks")|list %}
+{% if flagged %}
+<h2 style="margin-top: 20pt">Walks to check on site</h2>
+<ul>{% for x in flagged %}<li>{{ x.route }} at {{ x.stop }}, {{ x.walk_mi|miles }}. {{ x.checks|join(" ") }}</li>{% endfor %}</ul>
+{% endif %}
+{% endif %}
 
 {% if excluded %}
 <h2 style="margin-top: 20pt">Stops not counted</h2>
@@ -157,9 +191,19 @@ ul, ol { margin: 0; padding-left: 14pt; }
   <li>A stop is in range within the walking limit for its type:
   {% for miles in r.distance_limits_mi.values()|unique|sort %}{{ miles }} miles for {% for m, v in r.distance_limits_mi.items() if v == miles %}{{ modes[m].label if m == "rapid_rail" else modes[m].label|lower }}{{ ", " if not loop.last }}{% endfor %}{{ "; " if not loop.last }}{% endfor %}.</li>
   <li>Each published schedule is reduced to one ordinary week with no holiday. A departure after midnight belongs to the day it happens on.</li>
-  <li>Each route is counted once, at one stop and in one direction.</li>
+  <li>Each route is counted once, at one stop and in one direction. A trip counts where riders can get on or off.</li>
   <li>Trips are added up for each day, then compared with the minimum for each tier. The weekday and weekend minimums must both be met.</li>
 </ol>
+<h2 style="margin-top: 16pt">Before using this in a LEED submission</h2>
+<p>This is a preliminary estimate, not a verified LEED submission.</p>
+<ul class="checklist">{% for c in r.checklist %}<li><b>{{ "Done" if c.done else "To do" }}:</b> {{ c.text }}</li>{% endfor %}</ul>
+<h2 style="margin-top: 16pt">Not evaluated</h2>
+<ul>{% for text in r.not_evaluated %}<li>{{ text }}</li>{% endfor %}</ul>
+<h2 style="margin-top: 16pt">Transit services not loaded</h2>
+<ul>{% for m in r.completeness.missing %}<li>{{ m.name }}: {{ m.why }}.{% if m.near %} May run near this site ({{ m.near|join(", ") }}).{% endif %}</li>{% endfor %}</ul>
+<h2 style="margin-top: 16pt">USGBC sources</h2>
+<p>This project could not open USGBC's documents directly. Its rules come from published copies and guides, so compare them with these sources and the latest addenda.</p>
+<ul>{% for x in r.rules.references %}<li>{{ x.title }}{% if x.url %}<br><span class="muted url">{{ x.url }}</span>{% endif %}</li>{% endfor %}</ul>
 <h2 style="margin-top: 16pt">Assumptions</h2>
 <ul>{% for text in r.assumptions %}<li>{{ text }}</li>{% endfor %}</ul>
 {% if r.warnings %}<h2 style="margin-top: 16pt">Warnings</h2>
@@ -173,22 +217,22 @@ ul, ol { margin: 0; padding-left: 14pt; }
   {% endfor %}
   </tbody>
 </table>
-<p class="muted" style="margin-top: 8pt">Map and walking data © OpenStreetMap contributors, available under the Open Database License, prepared by BBBike. Schedules from the MTA, NYC Ferry and NYC DOT. Subway entrances from data.ny.gov.</p>
+<p class="muted" style="margin-top: 8pt">Map and walking data © OpenStreetMap contributors, available under the Open Database License, prepared by BBBike. Schedules from the MTA, NYC Ferry, NYC DOT, PATH, NICE, NY Waterway and Roosevelt Island Operating Corporation (through Trillium). Subway entrances from data.ny.gov.</p>
 </section>
 
 {% if r.routes %}
 <section class="new-page">
 <h2>Appendix: departure times</h2>
-<p>Every departure counted, at the counted stop. Each row is an hour, and each number is the minutes past that hour.</p>
+<p>Every trip counted, at the counted stop. Each row is an hour, and each number is the minutes past that hour.</p>
 {% for x in r.routes %}
 <div class="schedule">
   <h4>{{ icon(x.mode, 9) }} {{ x.route }} <span class="muted">{{ x.agency }}</span></h4>
   <p>From {{ x.stop }} toward {{ x.direction }}. Map number {{ keys[(x.lat, x.lon)] }}.</p>
   <table>
-    <thead><tr><th scope="col" class="hour">Hour</th><th scope="col">{{ score.weekday }}, {{ service_date(x.agency, score.weekday) }}: {{ plural(x.weekday_trips, "trip") }}</th><th scope="col">{{ score.weekend_day }}, {{ service_date(x.agency, score.weekend_day) }}: {{ plural(x.weekend_trips, "trip") if x.weekend_trips else "no service" }}</th></tr></thead>
+    <thead><tr><th scope="col" class="hour">Hour</th>{% for d in x.schedules %}<th scope="col">{{ d.day }}, {{ service_date(x.agency, d.day) }}: {{ plural(d.departures|length, "trip") if d.departures else "no service" }}</th>{% endfor %}</tr></thead>
     <tbody>
-    {% for hour, a, b in grid(x.weekday_departures, x.weekend_departures) %}
-    <tr><th scope="row">{{ hour }}</th><td>{{ a }}</td><td>{{ b }}</td></tr>
+    {% for row in grid(*x.schedules|map(attribute="departures")) %}
+    <tr><th scope="row">{{ row[0] }}</th>{% for cell in row[1:] %}<td>{{ cell }}</td>{% endfor %}</tr>
     {% endfor %}
     </tbody>
   </table>

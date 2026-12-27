@@ -14,8 +14,14 @@ allowed_hosts:
   rrgtfsfeeds.s3.amazonaws.com: [https]
   www.nyc.gov: [https]
   nycferry.connexionz.net: [https]
+  www.panynj.gov: [https]
+  www.nicebus.com: [https]
+  nywaterway.connexionz.net: [https]
+  data.trilliumtransit.com: [https]     # Trillium publishes the feed for Roosevelt Island
 
 # route_types maps GTFS route_type to a mode. Types not listed are excluded.
+# near lists where an agency runs in the city. If its feed is ever missing, results inside
+# those circles are marked incomplete. A feed without it is assumed to matter everywhere.
 feeds:
   mta_subway:
     agency: "MTA Subway and Staten Island Railway"
@@ -65,10 +71,66 @@ feeds:
     url: "https://www.nyc.gov/html/dot/downloads/misc/siferry-gtfs.zip"
     route_types: {"4": ferry}
 
-# No adapter yet. Listed as a warning on every result.
+  path:
+    agency: "PATH"
+    url: "https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip"
+    route_types: {"1": subway}
+    merge_same_name_stops: true  # the feed lists each platform as its own stop
+    walks_need_checking: true
+    near:
+      - {place: "World Trade Center", lat: 40.7127, lon: -74.0119, miles: 0.5}
+      - {place: "Christopher Street", lat: 40.7330, lon: -74.0071, miles: 0.5}
+      - {place: "9th Street", lat: 40.7342, lon: -73.9991, miles: 0.5}
+      - {place: "14th Street", lat: 40.7374, lon: -73.9968, miles: 0.5}
+      - {place: "23rd Street", lat: 40.7429, lon: -73.9928, miles: 0.5}
+      - {place: "33rd Street", lat: 40.7491, lon: -73.9883, miles: 0.5}
+  nice:
+    agency: "Nassau Inter-County Express (NICE)"
+    url: "https://www.nicebus.com/NICE/media/nicebus-gtfs/NICE_GTFS.zip"
+    route_types: {"3": bus}
+  ny_waterway:
+    agency: "NY Waterway"
+    url: "https://nywaterway.connexionz.net/rtt/public/resource/gtfs.zip"
+    route_types: {"4": ferry}
+    near:
+      - {place: "Midtown, West 39th Street", lat: 40.7606, lon: -74.0039, miles: 0.5}
+      - {place: "Brookfield Place", lat: 40.7150, lon: -74.0178, miles: 0.5}
+      - {place: "Pier 11, Wall Street", lat: 40.7032, lon: -74.0061, miles: 0.5}
+  roosevelt_island:
+    agency: "Roosevelt Island Operating Corporation"
+    url: "https://data.trilliumtransit.com/gtfs/rooseveltisland-ny-us/rooseveltisland-ny-us.zip"
+    route_types: {"0": aerial_tram, "3": bus}
+    near:
+      - {place: "Roosevelt Island", lat: 40.7620, lon: -73.9500, miles: 1.0}
+      - {place: "Manhattan tram station", lat: 40.7612, lon: -73.9642, miles: 0.5}
+
+# Services with no feed here. Every result lists them, and a result inside one of these places is
+# marked incomplete. The circles are a little wider than the walking limits because the stops
+# themselves are not known.
 not_loaded:
-  - "PATH"
-  - "NJ Transit bus and rail"
-  - "Roosevelt Island Tram"
-  - "Westchester Bee-Line buses"
-  - "Nassau NICE buses"
+  - name: "NJ Transit bus and rail"
+    why: "NJ Transit gives its schedules only to registered developers"
+    near:
+      - {place: "Penn Station", lat: 40.7503, lon: -73.9929, miles: 0.6}
+      - {place: "the Port Authority Bus Terminal", lat: 40.7566, lon: -73.9912, miles: 0.35}
+      - {place: "the George Washington Bridge Bus Station", lat: 40.8487, lon: -73.9378, miles: 0.35}
+      - {place: "the Church Street buses in Lower Manhattan", lat: 40.7140, lon: -74.0085, miles: 0.5}
+  - name: "Westchester Bee-Line buses"
+    why: "using the schedules means accepting the county's legal terms"
+    inside:                     # Bronx County from OpenStreetMap, simplified
+      name: "the Bronx"
+      outline: [
+        [40.882, -73.9339], [40.8757, -73.9178], [40.8792, -73.9112], [40.876, -73.9068],
+        [40.866, -73.9113], [40.8474, -73.9271], [40.8356, -73.9332], [40.8085, -73.9324],
+        [40.8024, -73.9277], [40.7903, -73.8904], [40.7857, -73.8796], [40.7903,
+        -73.8706], [40.8004, -73.8504], [40.8056, -73.8156], [40.8001, -73.7944],
+        [40.8121, -73.7797], [40.8453, -73.7584], [40.8718, -73.7484], [40.8912,
+        -73.8232], [40.8957, -73.8391], [40.9042, -73.8414], [40.9074, -73.8533],
+        [40.9005, -73.8593], [40.9176, -73.9183]]
+  - name: "Private buses and ferries, for example Seastreak and commuter coaches"
+    why: "no official schedule feed was found"
+    near:
+      - {place: "the Port Authority Bus Terminal", lat: 40.7566, lon: -73.9912, miles: 0.35}
+      - {place: "the George Washington Bridge Bus Station", lat: 40.8487, lon: -73.9378, miles: 0.35}
+      - {place: "Pier 11, Wall Street", lat: 40.7032, lon: -74.0061, miles: 0.6}
+      - {place: "the East 34th Street ferry landing", lat: 40.7441, lon: -73.9711, miles: 0.6}

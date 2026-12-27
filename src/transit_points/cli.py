@@ -57,16 +57,7 @@ def clock(secs: int) -> str:
 def assumptions(result: Result) -> list[str]:
     rules, settings = load_rules(), load_settings()
     rule = rules.versions[result.version]
-    basis = (
-        "confirmed for this version"
-        if rule.weekday_weekend_basis == "confirmed"
-        else "an assumption for this version"
-    )
-    notes = [
-        f"Weekday is the weekday with the fewest trips; weekend is the weekend day with the "
-        f"most ({basis}).",
-        *rules.out_of_scope,
-    ]
+    notes = [rule.day_note, *rule.not_evaluated]
     notes += [f"{name} = {s.value}: {s.why}" for name, s in settings]
     return notes
 
@@ -74,7 +65,9 @@ def assumptions(result: Result) -> list[str]:
 def print_result(result: Result, store: Store, provisional: bool, times: bool) -> None:
     rules, s = load_rules(), result.score
     rule = rules.versions[result.version]
-    weekday, weekend = DAYS[result.weekday], DAYS[result.weekend_day]
+    weekday, weekend = DAYS[result.weekday], " and ".join(DAYS[d] for d in result.weekend_days)
+    if len(result.weekend_days) > 1:
+        weekend += " average"
     print(
         f"{rule.label} ({rule.credit}), estimate only. Rules {rules.rules_version}, "
         f"{rules.verify_note}."
@@ -104,10 +97,10 @@ def print_result(result: Result, store: Store, provisional: bool, times: bool) -
         miles = "" if r.distance_mi is None else f"{r.distance_mi:.2f}"
         print(
             f"{r.agency[:39]:<40}{r.route[:15]:<16}{r.stop_name[:37]:<38}{r.direction_id:<5}"
-            f"{miles:<7}{r.by_day[result.weekday]:>6}{r.by_day[result.weekend_day]:>6}"
+            f"{miles:<7}{r.by_day[result.weekday]:>6}{result.weekend_trips(r):>6}"
         )
         if times:
-            for day in (result.weekday, result.weekend_day):
+            for day in (result.weekday, *result.weekend_days):
                 print(f"    {DAYS[day]}: " + " ".join(clock(t) for t in r.departures.get(day, ())))
     print(f"\n{len(result.excluded)} route and stop pairs left out (use --json for reasons).")
 

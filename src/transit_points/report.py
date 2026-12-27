@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .config import load_modes
 from .counter import DAYS
+from .evidence import percent
 from .turns import Turns
 
 TIMEOUT_S = 60
@@ -85,7 +86,7 @@ def any_date(text: str | None) -> str:
         return text
 
 
-def plural(n: int, one: str) -> str:
+def plural(n: float, one: str) -> str:
     return f"{n:,} {one}{'' if n == 1 else 's'}"
 
 
@@ -93,13 +94,13 @@ def hour_name(hour: int) -> str:
     return f"{hour % 12 or 12} {'AM' if hour < 12 else 'PM'}"
 
 
-def grid(weekday: list[int], weekend: list[int]) -> list[tuple[str, str, str]]:
-    """Hours down, minutes across. Hours with no service on either day are left out."""
+def grid(*days: list[int]) -> list[tuple[str, ...]]:
+    """Hours down, minutes across, a column per day. Hours with no service are left out."""
     rows = []
     for hour in range(24):
         cells = [
             " ".join(f"{t % 3600 // 60:02}" for t in sorted(times) if t // 3600 == hour)
-            for times in (weekday, weekend)
+            for times in days
         ]
         if any(cells):
             rows.append((hour_name(hour), *cells))
@@ -159,7 +160,12 @@ def build_html(result: dict, tiles: Path | None) -> str:
         "grid": grid,
         "plural": plural,
     }
-    env.filters |= {"day": day, "any_date": any_date, "miles": lambda n: f"{n:.3f} mi"}
+    env.filters |= {
+        "day": day,
+        "any_date": any_date,
+        "miles": lambda n: f"{n:.3f} mi",
+        "percent": percent,
+    }
     score = result["score"]
     weeks = {d["name"]: d["week_of"] for d in result["data"] if d.get("week_of")}
 

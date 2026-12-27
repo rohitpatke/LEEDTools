@@ -1,5 +1,5 @@
-# Choices the LEED text or the transit data leave open. Each has a conservative
-# default (never the option that scores higher) and is listed on every result.
+# Choices the LEED text or the transit data leave open. Where the text gives no answer the
+# default is the conservative one. Every choice is listed on every result.
 stop_choice:
   value: closest
   options: [closest, most_trips]
@@ -24,22 +24,30 @@ staten_island_railway_is_commuter_rail:
   value: false
   options: [true, false]
   why: "Affects only the v4 commuter-rail/ferry table. As rapid rail it must meet the higher main table."
+roosevelt_island_tram_is_rail:
+  value: false
+  options: [true, false]
+  why: "LEED does not name aerial trams. The Roosevelt Island Tram uses the 0.25 mi limit unless it is set to count as passenger rail (0.5 mi)."
 commuter_only_table_is_exclusive:
   value: true
   options: [true, false]
-  why: "v4 sites served only by commuter rail or ferry are scored on that table alone, which tops out at 3 of the 5 points, extra point included."
+  why: "v4 sites served only by commuter rail or ferry are scored on that table alone. It gives up to 3 points, and the extra point for several routes can add one more."
 collapse_identical_departures:
-  value: true
+  value: false
   options: [true, false]
-  why: "Two vehicles on one route leaving the same stop at the same second count as one trip."
+  why: "Two scheduled trips count as two, even at the same minute. A trip is dropped only when the feed lists one vehicle or train twice, or names no vehicle and two trips match at every stop."
 count_requires_boarding:
+  value: false
+  options: [true, false]
+  why: "A trip counts where riders can get on or off, so drop-off-only stops and the last stop count. A boarding-only total is shown for comparison."
+average_weekend_needs_both_days:
   value: true
   options: [true, false]
-  why: "Drop-off-only stops and the last stop of a trip are not counted, because riders cannot board there."
+  why: "v4 weekend average: if Saturday or Sunday has no trips at all, the weekend counts as zero. This comes from USGBC's v4 Neighborhood Development guide and is assumed to apply here."
 bonus_requires_weekday_and_weekend:
   value: true
   options: [true, false]
-  why: "v4 extra point: no route may exceed 60% of the earned tier's weekday level or its weekend level."
+  why: "v4 extra point: no route may supply more than 60% of the site's weekday trips or of its weekend trips."
 station_entrances:
   value: own
   options: [own, complex]

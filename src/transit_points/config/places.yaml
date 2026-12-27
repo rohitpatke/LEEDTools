@@ -40,3 +40,6 @@ measuring:
   walk_limit_mi: 1.0            # stop measuring beyond this
   max_snap_m: 150               # farther than this from any path means "no walking route"
   max_pin_move_mi: 0.25         # the pin must stay near the address
+  # What gets marked "check on site". These never change what counts.
+  close_call_mi: 0.02           # a walk this near its limit, on either side
+  long_hop_m: 30                # a straight hop this long between a path and the stop or site

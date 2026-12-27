@@ -207,6 +207,34 @@ test("dragging the pin and recalculating changes the walk", async ({ page }) => 
   await expect(page.locator("#routes ~ table tbody tr").first()).toContainText("0.124 mi");
 });
 
+test("confirming the entrance is asked for and reaches the results", async ({ page }) => {
+  await results(page);
+  const missing = page.getByText("Entrance not confirmed.");
+  const box = page.getByRole("checkbox", { name: /functional entrance/ });
+  await expect(missing).toBeVisible();
+  await box.check();
+  await expect(page.getByText("Out of date.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Recalculate from the pin" }).click();
+  await expect(score(page)).toBeFocused();
+  await expect(missing).toBeHidden();
+  await expect(page.getByText("Done: Functional entrance confirmed")).toBeVisible();
+  // Moving the pin takes the confirmation back.
+  await page.getByRole("button", { name: "East" }).click();
+  await expect(box).not.toBeChecked();
+});
+
+test("LEED v4 shows the weekend average and the share of each route", async ({ page }) => {
+  await fill(page, "10 TEST STREET", "LEED v4");
+  await calculate(page).click();
+  await expect(score(page)).toBeFocused();
+  await expect(page.getByText(/averaged as v4 requires/)).toBeVisible();
+  await fill(page, "10 TEST STREET");
+  await calculate(page).click();
+  await expect(page.getByText(/up to 6 points through its other options/)).toBeVisible();
+  await page.getByText("Trips by route, day and direction").click();
+  await expect(page.locator(".ledger tbody tr").first()).toContainText("50.0%");
+});
+
 for (const [address, message] of [
   ["77 NOWHERE STREET", "We couldn't find that address."],
   ["10 TEST STREET, NJ", "That location is outside New York City."],

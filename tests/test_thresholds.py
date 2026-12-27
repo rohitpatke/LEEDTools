@@ -60,7 +60,7 @@ def test_top_tier_has_no_next_tier():
 
 
 def test_v4_commuter_table_needs_only_commuter_rail_or_ferry():
-    assert points("v4", ("commuter_rail", 30, 5), ("ferry", 30, 7)).points == 3
+    assert points("v4", ("commuter_rail", 30, 5), ("ferry", 30, 7)).base_points == 3
     mixed = points("v4", ("commuter_rail", 59, 11), ("bus", 1, 1))
     assert (mixed.points, mixed.table) == (0, "main")
 
@@ -70,11 +70,12 @@ def test_v4_commuter_table_does_not_exist_in_later_versions():
     assert points("v5", ("ferry", 60, 12)).points == 0
 
 
-def test_v4_commuter_only_site_stops_at_three_points_unless_configured():
+def test_v4_commuter_only_site_has_three_base_points_unless_configured():
     busy = ("commuter_rail", 400, 300)
     capped = points("v4", busy)
     assert (capped.points, capped.max_points) == (3, 5)
-    assert points("v4", ("ferry", 36, 7), ("ferry", 36, 7)).points == 3
+    # The extra point is capped by the credit maximum, not by this table.
+    assert points("v4", ("ferry", 36, 7), ("ferry", 36, 7)).points == 4
     assert points("v4", busy, commuter_only_table_is_exclusive=False).points == 5
 
 
@@ -87,14 +88,15 @@ def test_staten_island_railway_setting():
 @pytest.mark.parametrize(
     ("first", "second", "expected"),
     [
-        # Tier 72/40. 60% is 43.2 weekday and 24 weekend.
-        ((43, 24), (43, 24), 2),
-        ((44, 24), (43, 24), 1),
-        ((43, 25), (43, 24), 1),
-        # Tier 144/108. 60% is 86.4 and 64.8.
-        ((86, 64), (86, 64), 4),
-        ((87, 64), (86, 64), 3),
-        ((86, 65), (86, 64), 3),
+        # The site's own totals are 100/60, so 60% is exactly 60 and 36.
+        ((59, 35), (41, 25), 2),
+        ((60, 36), (40, 24), 2),
+        ((61, 36), (39, 24), 1),
+        ((60, 37), (40, 23), 1),
+        # 200/120, the next tier. 60% is 120 and 72.
+        ((120, 72), (80, 48), 4),
+        ((121, 72), (79, 48), 3),
+        ((120, 73), (80, 47), 3),
     ],
 )
 def test_v4_diversity_bonus_edges(first, second, expected):

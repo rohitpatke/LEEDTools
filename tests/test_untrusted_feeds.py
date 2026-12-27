@@ -213,7 +213,7 @@ def test_good_update_replaces_the_copy_and_clears_the_warning(store, tmp_path):
 def test_missing_and_expired_agencies_are_always_listed(store, tmp_path):
     from datetime import date
 
-    assert "Not loaded, so not counted: PATH." in store.warnings(MONDAY)
+    assert any("not counted: NJ Transit" in w for w in store.warnings(MONDAY))
     assert "Not loaded, so not counted: Test Transit." in store.warnings(MONDAY)
     store.update("test", MONDAY, fetch(good(), tmp_path))
     assert "Test Transit: this schedule ended on 2026-06-30." in store.warnings(date(2026, 7, 1))

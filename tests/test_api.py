@@ -69,10 +69,15 @@ def test_result_carries_what_the_report_needs(client, calculator):
     r = result(client, address=SECRET)
     assert r["address"] == "10 Test Street, Manhattan, NY 10001"
     assert r["estimate_only"] is True
-    assert len(r["routes"][0]["weekday_departures"]) == r["routes"][0]["weekday_trips"]
+    weekday, weekend = (len(s["departures"]) for s in r["routes"][0]["schedules"])
+    assert (weekday, weekend) == (
+        r["routes"][0]["weekday_trips"],
+        r["routes"][0]["weekend_trips"],
+    )
+    assert len(r["routes"][0]["by_day"]) == 7
     assert r["routes"][0]["direction"] == "Stop end0"
     assert r["routes"][0]["path"][0] == [round(x, 6) for x in at(10, 10)]
-    assert any("PATH" in w for w in r["warnings"])
+    assert any("NJ Transit" in w for w in r["warnings"])
     for setting in calculator.settings.model_dump().values():
         assert setting["why"] in r["assumptions"]
     assert {d["name"] for d in r["data"]} >= {"OpenStreetMap walking network"}

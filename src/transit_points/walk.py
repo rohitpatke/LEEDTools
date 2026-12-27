@@ -35,6 +35,7 @@ class Snap:
 class Walk:
     distance_m: float
     path: list[Point]
+    end_hop_m: float = 0.0  # straight line from the last path to the stop
 
 
 class WalkNetwork:
@@ -207,7 +208,7 @@ class WalkNetwork:
                 path.append((float(lat[node]), float(lon[node])))
                 node = int(before[node])
             path.append(site)
-            walks.append(Walk(meters, path[::-1]))
+            walks.append(Walk(meters, path[::-1], end.offset_m))
         return origin, walks
 
 

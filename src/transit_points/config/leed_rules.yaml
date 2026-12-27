@@ -1,12 +1,13 @@
 # LEED BD+C: New Construction transit rules, kept out of the code on purpose.
 # Bump rules_version whenever a value changes; it is printed on every result.
-rules_version: "2026.12-1"
+rules_version: "2026.12-2"
 verify_note: "verify against the official USGBC rating system"
 
 # Walking distance limits, in miles, from a functional entry.
 distance_limits_mi:
   bus: 0.25
   streetcar: 0.25
+  aerial_tram: 0.25      # LEED does not name aerial trams, so the shorter limit is used
   informal_transit: 0.25
   brt: 0.5
   subway: 0.5            # passenger rail
@@ -18,8 +19,18 @@ versions:
   v4:
     label: "LEED v4"
     credit: "LT Access to Quality Transit"
+    credit_max_points: 5
+    scope: "This estimates the whole credit, which is worth up to 5 points for New Construction."
     requires_paired_service: true
-    weekday_weekend_basis: "assumption"
+    weekend_basis: average      # Saturday and Sunday are averaged. The choice of day came in v4.1.
+    day_note: "The weekday is the one with the fewest trips, and the weekend figure is the average of Saturday and Sunday. This follows USGBC's v4 guidance."
+    not_evaluated:
+      - "Planned stops are not counted. They can qualify if they are sited, funded and under construction in time, which schedules do not show."
+      - "Temporary reroutes are not adjusted for. Service moved for less than two years can count at its normal place if the agency commits to restoring it."
+      - "Project-sponsored shuttles are not counted."
+    references:
+      - {title: "LEED v4 BD+C, LT Credit: Access to Quality Transit (New Construction)"}
+      - {title: "LEED v4 reference guidance and addenda", url: "https://www.usgbc.org/node/2756538"}
     tiers:
       - {weekday: 72, weekend: 40, points: 1, verify: "verify against the official USGBC rating system"}
       - {weekday: 144, weekend: 108, points: 3, verify: "verify against the official USGBC rating system"}
@@ -32,13 +43,24 @@ versions:
     route_diversity_bonus:
       points: 1
       min_routes: 2
-      max_share_of_required_level: 0.60
+      # The New Construction text says "documented levels": the site's own trip totals.
+      max_share_of_documented_trips: 0.60
       verify: "verify against the official USGBC rating system"
   v4.1:
     label: "LEED v4.1"
-    credit: "LT Access to Quality Transit"
+    credit: "LT Access to Quality Transit, transit service path"
+    credit_max_points: 5
+    scope: "This estimates only the public transit path. The credit is worth up to 5 points and also has a project-sponsored transit path, which is not evaluated."
     requires_paired_service: false
-    weekday_weekend_basis: "assumption"
+    weekend_basis: highest
+    day_note: "The weekday is the one with the fewest trips, which is an assumption carried over from v4. The weekend day is the one with the most, which v4.1 allows."
+    not_evaluated:
+      - "The project-sponsored transit path (30 or 45 total daily trips for 1 or 2 points, with further conditions) is not evaluated."
+      - "Planned stops are not counted. They can qualify if they are sited, funded and under construction in time, which schedules do not show."
+      - "Temporary reroutes are not adjusted for. Service moved for less than two years can count at its normal place if the agency commits to restoring it."
+    references:
+      - {title: "LEED v4.1 BD+C, LT Credit: Access to Quality Transit (New Construction)"}
+      - {title: "LEED BD+C v4.1 Addenda Table, 1st edition, November 3, 2025", url: "https://www.usgbc.org/sites/default/files/2025-11/LEED%20BD%2BC%20v4.1%20Addenda%20Table%20-%201st%20edition_11-03-2025.pdf"}
     tiers:
       - {weekday: 72, weekend: 30, points: 1, verify: "verify against the official USGBC rating system"}
       - {weekday: 100, weekend: 70, points: 2, verify: "verify against the official USGBC rating system"}
@@ -47,15 +69,20 @@ versions:
       - {weekday: 360, weekend: 216, points: 5, verify: "verify against the official USGBC rating system"}
   v5:
     label: "LEED v5"
-    credit: "LT Compact and Connected Development, Option 2: Access to Transit"
+    credit: "LTc3 Compact and Connected Development, Option 2, Path 1: Public Transit Service"
+    credit_max_points: 6
+    scope: "This estimates only the Public Transit Service path, worth up to 4 points. The whole credit is worth up to 6 points through its other options."
     requires_paired_service: false
-    weekday_weekend_basis: "confirmed"
+    weekend_basis: highest
+    day_note: "The weekday is the one with the fewest trips and the weekend day is the one with the most, as LEED v5 states."
+    not_evaluated:
+      - "Option 1 (surrounding density) and Option 2, Path 2 (project-sponsored transit, up to 2 points) are not evaluated."
+      - "Planned stops are not counted. They can qualify if they are sited, funded and under construction in time, which schedules do not show."
+      - "Temporary reroutes are not adjusted for."
+    references:
+      - {title: "LEED v5 BD+C Rating System, February 2026, LTc3", url: "https://www.usgbc.org/sites/default/files/2026-03/LEED%20v5%20BD%2BC%20Rating%20System_February%202026_tracked.pdf"}
     tiers:
       - {weekday: 72, weekend: 30, points: 1, verify: "verify against the official USGBC rating system"}
       - {weekday: 132, weekend: 78, points: 2, verify: "verify against the official USGBC rating system"}
       - {weekday: 160, weekend: 120, points: 3, verify: "verify against the official USGBC rating system"}
       - {weekday: 360, weekend: 216, points: 4, verify: "verify against the official USGBC rating system"}
-
-out_of_scope:
-  - "Project-sponsored shuttles are not counted."
-  - "Planned (unbuilt) service is not counted."

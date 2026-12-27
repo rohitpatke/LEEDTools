@@ -32,6 +32,7 @@ export function App() {
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [version, setVersion] = useState<VersionId | null>(null);
   const [pin, setPin] = useState<Point | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
   const [step, setStep] = useState<Step | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [done, setDone] = useState<{ request: Request; result: Result } | null>(null);
@@ -53,6 +54,7 @@ export function App() {
           version,
           ...(placeId ? { place_id: placeId } : { address: typed }),
           ...(pin ? { pin } : {}),
+          ...(confirmed ? { entrance_confirmed: true as const } : {}),
         }
       : null;
   const stale = done !== null && !same(done.request, request);
@@ -83,6 +85,12 @@ export function App() {
     }
   }
 
+  /** A confirmation is only good for the spot it was given for. */
+  function movePin(next: Point | null) {
+    setPin(next);
+    setConfirmed(false);
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (request) run(request);
@@ -91,7 +99,7 @@ export function App() {
   function usePlace(place: { place_id: string; label: string }) {
     setText(place.label);
     setPlaceId(place.place_id);
-    setPin(null);
+    movePin(null);
     setProblem(null);
   }
 
@@ -125,7 +133,7 @@ export function App() {
             onType={(next) => {
               setText(next);
               setPlaceId(null);
-              setPin(null);
+              movePin(null);
             }}
             onChoose={usePlace}
           />
@@ -144,7 +152,11 @@ export function App() {
                   />
                   <span>
                     <strong>{v.label}</strong>{" "}
-                    <span className="hint">Up to {v.max_points} points</span>
+                    <span className="hint">
+                      Up to {v.max_points} points
+                      {v.credit_max_points > v.max_points &&
+                        ` for public transit, of the credit's ${v.credit_max_points}`}
+                    </span>
                   </span>
                 </label>
               ))}
@@ -207,7 +219,9 @@ export function App() {
             stale={stale}
             running={running}
             pin={pin}
-            onPin={setPin}
+            onPin={movePin}
+            confirmed={confirmed}
+            onConfirm={setConfirmed}
             onRecalculate={request ? () => run(request) : null}
             heading={scoreHeading}
           />
@@ -218,8 +232,9 @@ export function App() {
         <p>
           Map and walking data ©{" "}
           <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, prepared
-          by <a href="https://extract.bbbike.org">BBBike</a>. Schedules from the MTA, NYC Ferry and
-          NYC DOT. Subway entrances from data.ny.gov. Address search by NYC GeoSearch.
+          by <a href="https://extract.bbbike.org">BBBike</a>. Schedules from the MTA, NYC Ferry, NYC
+          DOT, PATH, NICE, NY Waterway and Roosevelt Island Operating Corporation. Subway entrances
+          from data.ny.gov. Address search by NYC GeoSearch.
         </p>
         <p>
           Your address goes to NYC GeoSearch to find it on the map and is not saved in our logs. No

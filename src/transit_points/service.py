@@ -7,7 +7,7 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import duckdb
 import shapely
 
+from . import evidence
 from .config import (
     Feeds,
     Places,
@@ -28,7 +29,7 @@ from .config import (
     load_rules,
     load_settings,
 )
-from .counter import DAYS, NearbyStop, Result, count
+from .counter import DAYS, CountedRoute, NearbyStop, Result, count
 from .errors import describe
 from .geo import MILE_M, haversine_m, to_xy
 from .geocode import GeocodeError, Geocoder, Place
@@ -99,6 +100,16 @@ class Data:
     def near(self, site: Point, miles: float) -> list[Target]:
         gap = ((self.xy - to_xy(*site)[0]) ** 2).sum(axis=1)
         return [self.targets[i] for i in (gap <= (miles * MILE_M) ** 2).nonzero()[0]]
+
+
+def weekend_note(result: Result) -> str:
+    if len(result.weekend_days) == 1:
+        return "the weekend day with the most"
+    saturday, sunday = (result.totals_by_day[d] for d in result.weekend_days)
+    counts = f"Saturday {saturday:,}, Sunday {sunday:,}"
+    if result.weekend_has_empty_day:
+        return f"{counts}. Counts as zero because one day has no trips"
+    return f"{counts}, averaged as v4 requires"
 
 
 def _stops(folder: Path) -> list[tuple[str, float, float]]:
@@ -220,6 +231,7 @@ class Calculator:
         address: str | None = None,
         place_id: str | None = None,
         pin: Point | None = None,
+        entrance_confirmed: bool = False,
     ) -> Iterator[dict]:
         """Yields {"step": ...} as each step starts, then {"result": ...}."""
         yield {"step": "locating"}
@@ -239,34 +251,65 @@ class Calculator:
 
         yield {"step": "counting_trips"}
         with self._turn():
-            result = count(
-                [r.stop for r in reached],
-                data.folders,
-                self.feeds.feeds,
-                version,
-                self.rules,
-                self.settings,
+            result, boarding = (
+                count(
+                    [r.stop for r in reached],
+                    data.folders,
+                    self.feeds.feeds,
+                    version,
+                    self.rules,
+                    settings,
+                )
+                for settings in (
+                    self.settings,
+                    self.settings.with_values(count_requires_boarding=True),
+                )
             )
 
         yield {"step": "scoring"}
         with self._turn():
-            report = self.report(result, place, site, pin is not None, moved, reached, data)
+            report = self.report(
+                result,
+                boarding,
+                place,
+                site,
+                pin is not None,
+                moved,
+                entrance_confirmed,
+                reached,
+                data,
+            )
         report["result_id"] = self.results.add(report)
         yield {"result": report}
 
     def report(
         self,
         result: Result,
+        boarding: Result,
         place: Place,
         site: Point,
         pinned: bool,
         moved_m: float,
+        confirmed: bool,
         reached: list[Reached],
         data: Data,
     ) -> dict:
         rule, score = self.rules.versions[result.version], result.score
         walks = {(r.stop.feed, r.stop.station_id): r for r in reached}
         now = datetime.now(NEW_YORK)
+
+        days = (result.weekday, *result.weekend_days)
+
+        def checks(r: CountedRoute) -> list[str]:
+            found, feed = walks[r.feed, r.station_id], self.feeds.feeds[r.feed]
+            exact = found.target.kind != "stop" or not (
+                feed.walks_need_checking or r.mode in ("commuter_rail", "ferry")
+            )
+            limit = self.rules.distance_limits_mi[r.mode]
+            return evidence.walk_checks(r, limit, found.walk.end_hop_m, exact, self.places)
+
+        def by_name(trips: Sequence[int]) -> dict[str, int]:
+            return dict(zip(DAYS, trips, strict=True))
 
         def spot(feed: str, station_id: str) -> dict:
             r = walks[feed, station_id]
@@ -282,13 +325,20 @@ class Calculator:
                 "direction": r.heading,
                 "walk_mi": round(r.distance_mi, 3),
                 "weekday_trips": r.by_day[result.weekday],
-                "weekend_trips": r.by_day[result.weekend_day],
+                "weekend_trips": result.weekend_trips(r),
+                "share": evidence.shares(score, r.by_day[result.weekday], result.weekend_trips(r)),
+                "by_day": by_name(r.by_day),
+                "drop_off_only": by_name(r.drop_off_only_by_day),
+                "other_direction": r.other_direction_by_day
+                and {"direction": r.other_heading, "by_day": by_name(r.other_direction_by_day)},
+                "checks": checks(r),
                 **spot(r.feed, r.station_id),
                 "path": [
                     [round(a, 6), round(b, 6)] for a, b in walks[r.feed, r.station_id].walk.path
                 ],
-                "weekday_departures": list(r.departures.get(result.weekday, ())),
-                "weekend_departures": list(r.departures.get(result.weekend_day, ())),
+                "schedules": [
+                    {"day": DAYS[d], "departures": list(r.departures.get(d, ()))} for d in days
+                ],
             }
             for r in result.routes
         ]
@@ -306,11 +356,12 @@ class Calculator:
             for e in result.excluded
         ]
         feed_ids = list(data.folders)
-        return {
+        report = {
             "estimate_only": True,
             "version": result.version,
             "version_label": rule.label,
             "credit": rule.credit,
+            "scope": rule.scope,
             "address": place.label,
             "site": {
                 "lat": site[0],
@@ -319,6 +370,7 @@ class Calculator:
                 "address_lon": place.lon,
                 "pin_moved": pinned,
                 "pin_moved_ft": round(moved_m * 3.28084) if pinned else 0,
+                "entrance_confirmed": confirmed,
             },
             "generated_at": now.isoformat(timespec="seconds"),
             "score": {
@@ -330,20 +382,33 @@ class Calculator:
                 "weekday_trips": score.weekday,
                 "weekend_trips": score.weekend,
                 "weekday": DAYS[result.weekday],
-                "weekend_day": DAYS[result.weekend_day],
+                "weekend_days": [DAYS[d] for d in result.weekend_days],
+                "weekend_label": "Weekend average"
+                if rule.weekend_basis == "average"
+                else DAYS[result.weekend_days[0]],
+                "weekend_note": weekend_note(result),
+                "extra_point": evidence.extra_point(score, rule, self.settings),
                 "next_tier": asdict(score.next_tier) if score.next_tier else None,
             },
-            "trips_by_day": dict(zip(DAYS, result.totals_by_day, strict=True)),
+            "boarding_only": {
+                "points": boarding.score.points,
+                "weekday_trips": boarding.score.weekday,
+                "weekend_trips": boarding.score.weekend,
+            },
+            "completeness": evidence.completeness(site, self.feeds, data.folders, result, rule),
+            "trips_by_day": by_name(result.totals_by_day),
             "distance_limits_mi": self.rules.distance_limits_mi,
             "areas": self.areas(data, site),
             "routes": routes,
             "excluded": excluded,
             "notice": None if routes else describe("no_qualifying_stops"),
             "warnings": self.warnings(data, reached, now),
-            "assumptions": self.assumptions(result.version, pinned),
+            "assumptions": self.assumptions(result.version, pinned, confirmed),
+            "not_evaluated": rule.not_evaluated,
             "rules": {
                 "version": self.rules.rules_version,
                 "note": self.rules.verify_note,
+                "references": [r.model_dump() for r in rule.references],
                 "tiers": [
                     t.model_dump()
                     for t in (rule.tiers if score.table == "main" else rule.commuter_only_tiers)
@@ -351,6 +416,8 @@ class Calculator:
             },
             "data": [self._feed_dates(f) for f in feed_ids] + self._place_dates(),
         }
+        report["checklist"] = evidence.checklist(report, self.rules)
+        return report
 
     def areas(self, data: Data, site: Point) -> list[dict]:
         """The walking areas for the map, widest first so the smaller one is drawn on top."""
@@ -375,20 +442,17 @@ class Calculator:
             )
         return notes
 
-    def assumptions(self, version: Version, pinned: bool) -> list[str]:
+    def assumptions(self, version: Version, pinned: bool, confirmed: bool) -> list[str]:
         rule, m = self.rules.versions[version], self.places.measuring
-        confirmed = rule.weekday_weekend_basis == "confirmed"
+        start = "the pin you placed" if pinned else "the city's map point for the address"
         return [
-            "The weekday is the one with the fewest trips and the weekend day is the one with the "
-            f"most. This is {'confirmed' if confirmed else 'an assumption'} for {rule.label}.",
-            "Walks start at the pin you placed."
-            if pinned
-            else "Walks start at the city's map point for the address, not at an entrance. Move "
-            "the pin to the entrance for a better estimate.",
+            rule.day_note,
+            f"Walks start at {start}, which you confirmed is a functional entrance."
+            if confirmed
+            else f"Walks start at {start}. Nobody has confirmed that it is a functional entrance.",
             "Walks follow streets, sidewalks and paths in OpenStreetMap, plus a straight hop of "
             f"at most {m.max_snap_m:g} meters at each end.",
             "Walks to rail and ferry stops outside the subway end at the agency's map point.",
-            *self.rules.out_of_scope,
             *(s.why for _, s in self.settings),
         ]
 

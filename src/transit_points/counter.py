@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import duckdb
 
-from .config import Feed, Rules, Settings, Version
+from .config import Feed, Rules, Settings, Version, VersionRules
 from .scoring import RouteTrips, Score, score
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -39,7 +39,9 @@ class CountedRoute:
     heading: str
     distance_mi: float | None
     by_day: tuple[int, ...]  # Monday first
+    drop_off_only_by_day: tuple[int, ...]  # how many of those let riders off but not on
     other_direction_by_day: tuple[int, ...] | None
+    other_heading: str | None
     departures: dict[int, tuple[int, ...]] = field(repr=False)  # day -> seconds after midnight
 
 
@@ -59,11 +61,28 @@ class Excluded:
 class Result:
     version: Version
     weekday: int
-    weekend_day: int
+    weekend_days: tuple[int, ...]  # one day, or both when the version averages them
+    weekend_has_empty_day: bool  # an average that counts as zero because one day has no trips
     totals_by_day: tuple[int, ...]
     routes: list[CountedRoute]
     excluded: list[Excluded]
     score: Score
+
+    def weekend_trips(self, route: CountedRoute) -> float:
+        return (
+            0 if self.weekend_has_empty_day else mean([route.by_day[d] for d in self.weekend_days])
+        )
+
+
+def mean(values: Sequence[int]) -> float:
+    """Exact, and still a whole number where it can be. Two days can only give a half."""
+    total = sum(values)
+    return total // len(values) if total % len(values) == 0 else total / len(values)
+
+
+def weekend_figure(by_day: Sequence[int], rule: VersionRules) -> float:
+    days = [by_day[d] for d in WEEKEND]
+    return mean(days) if rule.weekend_basis == "average" else max(days)
 
 
 @dataclass
@@ -74,7 +93,9 @@ class _Option:
     direction: str
     stop_name: str
     heading: str
+    rule: VersionRules
     times: dict[int, list[int]] = field(default_factory=lambda: defaultdict(list))
+    drop_off_only: dict[int, int] = field(default_factory=lambda: defaultdict(int))
     serves_riders: bool = False
 
     @property
@@ -87,7 +108,7 @@ class _Option:
         near = self.stop.distance_mi if self.stop.distance_mi is not None else 0.0
         return (
             min(days[d] for d in WEEKDAYS),
-            max(days[d] for d in WEEKEND),
+            weekend_figure(days, self.rule),
             -near,
             self.stop.station_id,
             self.direction,
@@ -107,6 +128,8 @@ def _route_identity(route_id: str, name: str, mode: str, feed: Feed, settings: S
     if settings.merge_express_variants.value and route_id in feed.express_variants:
         base = feed.express_variants[route_id]
         return base, base, mode
+    if mode == "aerial_tram" and settings.roosevelt_island_tram_is_rail.value:
+        mode = "subway"
     return route_id, name, mode
 
 
@@ -173,6 +196,7 @@ def count(
             raise ValueError(f"feed not loaded: {stop.feed}")
         stations[stop.feed][stop.station_id] = stop
 
+    rule = rules.versions[version]
     # (feed, route) -> direction -> stop -> option
     grouped: dict[tuple, dict[str, dict[str, _Option]]] = defaultdict(lambda: defaultdict(dict))
     excluded: dict[tuple, Excluded] = {}
@@ -209,15 +233,13 @@ def count(
                 )
                 continue
             option = grouped[feed_id, key, name, mode][direction].setdefault(
-                station_id, _Option(stop, direction, stop_name, heading)
+                station_id, _Option(stop, direction, stop_name, heading, rule)
             )
             option.serves_riders |= serves_riders
             if boardable or (serves_riders and not settings.count_requires_boarding.value):
-                option.times[day].append(secs)
-                if not settings.collapse_identical_departures.value:
-                    option.times[day].extend([secs] * (trips - 1))
+                option.times[day] += [secs] * trips
+                option.drop_off_only[day] += 0 if boardable else trips
 
-    rule = rules.versions[version]
     counted: list[CountedRoute] = []
     for (feed_id, key, name, mode), directions in grouped.items():
         agency = feeds[feed_id].agency
@@ -257,7 +279,12 @@ def count(
         picked = _pick({d: list(s.values()) for d, s in directions.items()}, settings)
         if picked is None:
             for option in options:
-                leave_out(option, "riders cannot board here (drop-off only or last stop)")
+                leave_out(
+                    option,
+                    "riders cannot board here (drop-off only or last stop)"
+                    if settings.count_requires_boarding.value
+                    else "vehicles here do not pick up or drop off riders",
+                )
             continue
         others = [
             max(s.values(), key=_stop_rank(settings))
@@ -276,7 +303,9 @@ def count(
                 heading=picked.heading,
                 distance_mi=picked.stop.distance_mi,
                 by_day=picked.by_day,
+                drop_off_only_by_day=tuple(picked.drop_off_only.get(d, 0) for d in range(7)),
                 other_direction_by_day=others[0].by_day if others else None,
+                other_heading=others[0].heading if others else None,
                 departures={d: tuple(t) for d, t in sorted(picked.times.items())},
             )
         )
@@ -287,12 +316,26 @@ def count(
     counted.sort(key=lambda r: (r.mode, r.agency, r.route))
     totals = tuple(sum(r.by_day[d] for r in counted) for d in range(7))
     weekday = min(WEEKDAYS, key=lambda d: totals[d])
-    weekend_day = max(WEEKEND, key=lambda d: totals[d])
-    trips = [RouteTrips(r.mode, r.by_day[weekday], r.by_day[weekend_day]) for r in counted]
+    if rule.weekend_basis == "average":
+        weekend_days = tuple(WEEKEND)
+    else:
+        weekend_days = (max(WEEKEND, key=lambda d: totals[d]),)
+    empty = (
+        settings.average_weekend_needs_both_days.value
+        and any(totals[d] for d in weekend_days)
+        and not all(totals[d] for d in weekend_days)
+    )
+    trips = [
+        RouteTrips(
+            r.mode, r.by_day[weekday], 0 if empty else mean([r.by_day[d] for d in weekend_days])
+        )
+        for r in counted
+    ]
     return Result(
         version=version,
         weekday=weekday,
-        weekend_day=weekend_day,
+        weekend_days=weekend_days,
+        weekend_has_empty_day=empty,
         totals_by_day=totals,
         routes=counted,
         excluded=sorted(excluded.values(), key=lambda e: (e.agency, e.route, e.stop_name)),

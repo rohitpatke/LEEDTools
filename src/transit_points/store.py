@@ -14,7 +14,7 @@ from .safe_zip import extract
 from .slot import Slot
 
 # Raise this when the Parquet layout or the week choice changes, to force a rebuild.
-FORMAT = 4
+FORMAT = 5
 Fetch = Callable[[Feed, Path], Download]
 
 
@@ -37,7 +37,7 @@ class Store:
 
     def warnings(self, today: date) -> list[str]:
         """Missing agencies, stale copies and failed updates. Shown on every result."""
-        notes = [f"Not loaded, so not counted: {name}." for name in self.feeds.not_loaded]
+        notes = [f"Not loaded, so not counted: {n.name} ({n.why})." for n in self.feeds.not_loaded]
         for feed_id, feed in self.feeds.feeds.items():
             meta = self.meta(feed_id)
             if meta is None:

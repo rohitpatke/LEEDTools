@@ -36,7 +36,7 @@ OPTIONAL_COLUMNS = {
     "routes.txt": ("route_short_name", "route_long_name"),
     "stop_times.txt": ("pickup_type", "drop_off_type"),
     "stops.txt": ("parent_station",),
-    "trips.txt": ("direction_id", "trip_headsign"),
+    "trips.txt": ("direction_id", "trip_headsign", "block_id", "trip_short_name"),
     "frequencies.txt": ("exact_times",),
 }
 SAFE_COLUMN = re.compile(r"[A-Za-z0-9_]{1,64}")
@@ -256,6 +256,11 @@ def ingest(
                 _load(con, folder, name, columns)
         warnings = _check(con, present)
         _mode_table(con, feed)
+        if feed.merge_same_name_stops:
+            con.execute("""
+                UPDATE stops SET parent_station = n.first_id
+                FROM (SELECT stop_name, min(stop_id) AS first_id FROM stops GROUP BY stop_name) AS n
+                WHERE n.stop_name = stops.stop_name AND stops.parent_station IS NULL""")
 
         active = _calendar(con, present)
         per_service = dict(
@@ -304,7 +309,8 @@ def _write(con: duckdb.DuckDBPyConnection, out: Path, has_frequencies: bool) -> 
                coalesce(t.trip_headsign, last_value(s.stop_name) OVER (PARTITION BY st.trip_id
                    ORDER BY st.stop_sequence::INT
                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)) AS heading,
-               st.trip_id, st.stop_id, coalesce(s.parent_station, s.stop_id) AS station_id,
+               st.trip_id, coalesce(t.trip_short_name, t.block_id) AS vehicle,
+               st.stop_id, coalesce(s.parent_station, s.stop_id) AS station_id,
                {_seconds("st.departure_time")} AS secs,
                -- pickup_type 1 = no pickup, 2 = must phone the agency first
                coalesce(st.pickup_type, '0') NOT IN ('1', '2') AS pickup,
@@ -344,6 +350,22 @@ def _write(con: duckdb.DuckDBPyConnection, out: Path, has_frequencies: bool) -> 
             SELECT e.* FROM events AS e ANTI JOIN frequencies AS q ON q.trip_id = e.trip_id""")
         con.execute("DROP TABLE events")
         con.execute("ALTER TABLE expanded RENAME TO events")
+    # A genuine duplicate is one vehicle or train listed twice: same day, route, train number or
+    # vehicle block, and the same time at every stop. Two buses that leave together are two trips.
+    # Where a feed names no vehicle, trips that match at every stop cannot be told apart, so they
+    # are taken to be one.
+    con.execute("""
+        CREATE TABLE repeats AS
+        SELECT service_date, trip_id FROM (
+            SELECT d.service_date, e.trip_id, row_number() OVER (
+                PARTITION BY d.service_date, e.route_id, e.direction_id, e.vehicle, e.calls
+                ORDER BY e.trip_id) AS n
+            FROM (SELECT trip_id, any_value(service_id) AS service_id, route_id, direction_id,
+                         vehicle, list((stop_id, secs) ORDER BY secs, stop_id) AS calls
+                  FROM events
+                  GROUP BY trip_id, route_id, direction_id, vehicle) AS e
+            JOIN service_days AS d ON d.service_id = e.service_id)
+        WHERE n > 1""")
     con.execute("""
         CREATE TABLE departures AS
         SELECT e.route_id, e.direction_id, e.station_id, e.stop_id, e.trip_id,
@@ -353,7 +375,11 @@ def _write(con: duckdb.DuckDBPyConnection, out: Path, has_frequencies: bool) -> 
                e.pickup AND NOT e.is_last AS boardable,
                (e.pickup AND NOT e.is_last) OR (e.drop_off AND NOT e.is_first) AS serves_riders
         FROM events AS e JOIN service_days AS d ON d.service_id = e.service_id
-        WHERE e.timed AND d.d + e.secs // 86400 BETWEEN 0 AND 6""")
+        ANTI JOIN repeats AS x ON x.service_date = d.service_date AND x.trip_id = e.trip_id
+        WHERE e.timed AND d.d + e.secs // 86400 BETWEEN 0 AND 6
+        -- A loop that starts and ends at one stop is still one trip there.
+        QUALIFY row_number() OVER (PARTITION BY e.trip_id, d.service_date, e.station_id
+            ORDER BY serves_riders DESC, boardable DESC, d.d, e.secs) = 1""")
     # Where most trips from each stop are headed, for people to read.
     _copy(
         con,

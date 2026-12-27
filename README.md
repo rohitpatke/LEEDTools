@@ -92,15 +92,34 @@ it was moved to the real entrance. `scripts/cross_check_walk.py` compares random
 2. A departure belongs to the calendar day it happens on. A 25:10 trip on Friday's schedule is a
    Saturday 1:10 AM departure.
 3. For each route, the best stop in range is found for each direction, then one direction is used.
-4. Trips are added up by day. The weekday with the fewest and the weekend day with the most count.
-5. Both the weekday and weekend minimums must be met for a tier.
+4. A trip counts where riders can get on or off. Two buses that leave at the same minute are two
+   trips. A trip is dropped only if the feed lists one vehicle twice. Every result also shows the
+   total for boarding only.
+5. Trips are added up by day. The weekday with the fewest counts. The weekend figure is the average
+   of Saturday and Sunday for v4, and the day with the most for v4.1 and v5.
+6. Both the weekday and weekend minimums must be met for a tier. Under v4, one more point is added
+   if two or more routes serve the site and none supplies over 60% of its own trips.
+
+## When a result is incomplete
+
+NJ Transit, Westchester Bee-Line and some private buses and ferries are not loaded. A result near a
+place they serve is marked incomplete, on the page and on every page of the PDF. The places are in
+`feeds.yaml`. A result also says whether someone confirmed the pin as a functional entrance, and
+which walks to check on site.
+
+- **NJ Transit** gives its schedules only to [registered developers](https://developer.njtransit.com/).
+- **Bee-Line** asks users of its schedules to accept
+  [the county's terms](https://planning.westchestercountyny.gov/transportation-planning/gfts-developers-transit-api/transit-api-service-terms-of-service).
+
+If you have accepted those terms, add the feed to `feeds.yaml` as described in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What you can change
 
 | File in `src/transit_points/config/` | Holds |
 | --- | --- |
 | `leed_rules.yaml` | Distances, tiers and points for v4, v4.1 and v5 |
-| `settings.yaml` | Choices LEED or the data leave open, each with a conservative default |
+| `settings.yaml` | Choices LEED or the data leave open, each listed on every result |
 | `feeds.yaml` | Feed addresses, allowed hosts, size limits, agencies not loaded |
 | `places.yaml` | Street, background map, subway entrance and address search sources, and walking limits |
 
@@ -124,6 +143,10 @@ No transit or map data is part of this repository. Each copy of the app download
 | --- | --- | --- |
 | Subway, bus and rail schedules | [MTA](https://www.mta.info/developers), stored on your own server | [MTA terms](https://www.mta.info/developers/terms-and-conditions) |
 | NYC Ferry schedules | [NYC Ferry](https://ferry.nyc/developer-tools) | Developer terms on that page |
+| PATH schedules | [Port Authority of New York and New Jersey](https://www.panynj.gov/path/) | No terms found on its download page |
+| Nassau bus schedules | [NICE](https://www.nicebus.com/Passenger-Information/App-showcase) | Downloading means accepting NICE's terms of service |
+| NY Waterway ferry schedules | [NY Waterway](https://www.nywaterway.com/) | No terms found |
+| Roosevelt Island tram and bus schedules | Roosevelt Island Operating Corporation, through [Trillium](https://trilliumtransit.com/) | No terms found |
 | Staten Island Ferry schedules | NYC DOT | [NYC Open Data terms](https://www.nyc.gov/html/data/terms.html) |
 | Subway entrances | MTA, on [data.ny.gov](https://data.ny.gov/d/i9wp-a4ja) | data.ny.gov terms of use |
 | Address search | [NYC GeoSearch](https://geosearch.planninglabs.nyc), NYC Department of City Planning | |

@@ -12,9 +12,18 @@ export type Problem = {
 export type Step = "locating" | "finding_stops" | "counting_trips" | "scoring";
 
 export type Config = {
-  versions: { id: VersionId; label: string; credit: string; max_points: number }[];
+  versions: {
+    id: VersionId;
+    label: string;
+    credit: string;
+    max_points: number;
+    credit_max_points: number;
+  }[];
   map: string | null;
 };
+
+/** Trips for each day of the week, Monday first. */
+export type ByDay = Record<string, number>;
 
 export type Route = Point & {
   agency: string;
@@ -28,8 +37,12 @@ export type Route = Point & {
   weekend_trips: number;
   walk_ends_at: string;
   path: [number, number][];
-  weekday_departures: number[];
-  weekend_departures: number[];
+  share: { weekday: number; weekend: number };
+  by_day: ByDay;
+  drop_off_only: ByDay;
+  other_direction: null | { direction: string; by_day: ByDay };
+  checks: string[];
+  schedules: { day: string; departures: number[] }[];
 };
 
 export type Excluded = Point & {
@@ -48,12 +61,14 @@ export type Result = {
   version: VersionId;
   version_label: string;
   credit: string;
+  scope: string;
   address: string;
   site: Point & {
     address_lat: number;
     address_lon: number;
     pin_moved: boolean;
     pin_moved_ft: number;
+    entrance_confirmed: boolean;
   };
   generated_at: string;
   score: {
@@ -65,7 +80,10 @@ export type Result = {
     weekday_trips: number;
     weekend_trips: number;
     weekday: string;
-    weekend_day: string;
+    weekend_days: string[];
+    weekend_label: string;
+    weekend_note: string;
+    extra_point: string | null;
     next_tier: null | {
       points: number;
       weekday_required: number;
@@ -74,13 +92,27 @@ export type Result = {
       weekend_needed: number;
     };
   };
+  boarding_only: { points: number; weekday_trips: number; weekend_trips: number };
+  completeness: {
+    status: "incomplete" | "no_known_gaps";
+    summary: string;
+    effect: string | null;
+    missing: { name: string; why: string; near: string[] }[];
+  };
+  checklist: { done: boolean; text: string }[];
+  not_evaluated: string[];
   areas: { miles: number; modes: string[]; shape: GeoJSON.Geometry }[];
   routes: Route[];
   excluded: Excluded[];
   notice: Problem | null;
   warnings: string[];
   assumptions: string[];
-  rules: { version: string; note: string; tiers: Tier[] };
+  rules: {
+    version: string;
+    note: string;
+    tiers: Tier[];
+    references: { title: string; url: string | null }[];
+  };
   data: {
     name: string;
     downloaded: string;
@@ -96,6 +128,7 @@ export type Request = {
   address?: string;
   place_id?: string;
   pin?: Point;
+  entrance_confirmed?: true;
 };
 
 export class Failure extends Error {

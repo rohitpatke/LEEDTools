@@ -80,7 +80,8 @@ Then calculate an address you know, and download its PDF.
 - **Logs** hold no addresses that people type. Access logs are off, because they would hold
   visitors' network addresses.
 - **If you limit outgoing traffic,** allow these hosts on port 443: `rrgtfsfeeds.s3.amazonaws.com`,
-  `www.nyc.gov`, `nycferry.connexionz.net`, `download.bbbike.org`, `data.ny.gov` and
+  `www.nyc.gov`, `nycferry.connexionz.net`, `nywaterway.connexionz.net`, `www.panynj.gov`,
+  `www.nicebus.com`, `data.trilliumtransit.com`, `download.bbbike.org`, `data.ny.gov` and
   `geosearch.planninglabs.nyc`, plus Let's Encrypt and ZeroSSL for certificates.
 - **Change a LEED rule or setting:** edit the files in `src/transit_points/config/`, then run
   `docker compose up --build --detach`.

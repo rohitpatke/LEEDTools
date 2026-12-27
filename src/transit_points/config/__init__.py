@@ -27,15 +27,25 @@ class Tier(Strict):
 class Bonus(Strict):
     points: int
     min_routes: int
-    max_share_of_required_level: float
+    max_share_of_documented_trips: float
     verify: str = Field(min_length=1)
+
+
+class Reference(Strict):
+    title: str
+    url: str | None = None
 
 
 class VersionRules(Strict):
     label: str
     credit: str
+    credit_max_points: int
+    scope: str
     requires_paired_service: bool
-    weekday_weekend_basis: Literal["confirmed", "assumption"]
+    weekend_basis: Literal["average", "highest"]
+    day_note: str
+    not_evaluated: list[str]
+    references: list[Reference] = Field(min_length=1)
     tiers: list[Tier] = Field(min_length=1)
     commuter_only_tiers: list[Tier] | None = None
     route_diversity_bonus: Bonus | None = None
@@ -58,7 +68,6 @@ class Rules(Strict):
     verify_note: str
     distance_limits_mi: dict[str, float]
     versions: dict[Version, VersionRules]
-    out_of_scope: list[str]
 
 
 class Limits(Strict):
@@ -72,6 +81,18 @@ class Limits(Strict):
     max_day_deviation: float
 
 
+class Circle(Strict):
+    place: str
+    lat: float
+    lon: float
+    miles: float
+
+
+class Outline(Strict):
+    name: str
+    outline: list[tuple[float, float]] = Field(min_length=3)
+
+
 class Feed(Strict):
     agency: str
     url: str
@@ -79,13 +100,23 @@ class Feed(Strict):
     express_variants: dict[str, str] = {}
     sbs_suffix: str | None = None
     note: str | None = None
+    merge_same_name_stops: bool = False
+    walks_need_checking: bool = False  # the feed's points are not station entrances
+    near: list[Circle] = []
+
+
+class NotLoaded(Strict):
+    name: str
+    why: str
+    near: list[Circle] = []
+    inside: Outline | None = None
 
 
 class Feeds(Strict):
     limits: Limits
     allowed_hosts: dict[str, list[Literal["http", "https"]]]
     feeds: dict[str, Feed]
-    not_loaded: list[str]
+    not_loaded: list[NotLoaded]
 
 
 class Osm(Strict):
@@ -125,6 +156,8 @@ class Measuring(Strict):
     walk_limit_mi: float
     max_snap_m: float
     max_pin_move_mi: float
+    close_call_mi: float
+    long_hop_m: float
 
 
 class Places(Strict):
@@ -155,9 +188,11 @@ class Settings(Strict):
     merge_express_variants: Setting
     sbs_mode: Setting
     staten_island_railway_is_commuter_rail: Setting
+    roosevelt_island_tram_is_rail: Setting
     commuter_only_table_is_exclusive: Setting
     collapse_identical_departures: Setting
     count_requires_boarding: Setting
+    average_weekend_needs_both_days: Setting
     bonus_requires_weekday_and_weekend: Setting
     station_entrances: Setting
 
