@@ -402,7 +402,10 @@ thead th {
 }
 @media (max-width: 24rem) {
   .tiers {
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
+  }
+  .tiers :is(th, td) {
+    padding-inline: 0.25rem;
   }
 }
 thead th {

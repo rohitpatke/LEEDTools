@@ -306,10 +306,14 @@ test("fits a 320 pixel wide screen, as when zoomed to 400%", async ({ page }) =>
   await results(page);
   for (const summary of await page.locator("section > details > summary").all())
     await summary.click();
-  const extra = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(extra).toBe(0);
+  // The page uses the visitor's system font. DejaVu Sans is the widest common one.
+  for (const font of ["system-ui", "DejaVu Sans"]) {
+    const extra = await page.evaluate((name) => {
+      document.documentElement.style.fontFamily = name;
+      return document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    }, font);
+    expect(extra, font).toBe(0);
+  }
 });
 
 /** The text of a PDF, read by the project's own Python so no extra package is needed. */
